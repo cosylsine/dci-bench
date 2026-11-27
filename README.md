@@ -2,20 +2,76 @@
 
 Benchmark for evaluating LLM Direct Corpus Interaction (DCI) capabilities.
 
-Current progress (2026-11-13): [interactive data and evaluation overview](docs/project-progress-20261028/index.html),
+Historical results and progress: [interactive data and evaluation overview](docs/project-progress-20261028/index.html),
 [harness workflow](docs/project-progress-20261028/workflow.svg), and
 [short collaborator update](docs/project-progress-20261028/progress.md).
 The active document benchmark is **Lite / Full v2: 20 tasks across 10 domains
 and native English/Chinese sources**. The frozen suite is data-ready; formal
-model evaluation and budget calibration are separate acceptance stages.
+model evaluation is a separate acceptance stage. New document runs use the
+2026-11-18 **unbudgeted** execution protocol; historical budgeted results retain
+their original identities.
 Frozen Debian RootFS support is available as an **opt-in development runtime**;
 Host Tools remain the default, and Code Track keeps its own contract.
+
+## Evaluate selected tasks
+
+From the repository checkout, pass a model key and one or more task IDs:
+
+```bash
+PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
+
+$PY -m dci_bench --list-tasks --list-models
+
+# Print the plan for two tasks: 2 tasks × 10 dev queries × Lite/Full = 40 executions.
+$PY -m dci_bench --model Qwen3.8-27B \
+  --tasks scientific_zh enterprise_zh --split dev
+
+# Execute on the existing four-GPU deployment; choose a new output directory.
+$PY -m dci_bench --model Qwen3.8-27B \
+  --tasks scientific_zh enterprise_zh --split dev \
+  --execute --output results/Qwen3.8-27B/selected-dev
+
+# Recover the same run with the same model, tasks, split and runtime.
+$PY -m dci_bench --model Qwen3.8-27B \
+  --tasks scientific_zh enterprise_zh --split dev \
+  --execute --output results/Qwen3.8-27B/selected-dev --resume
+```
+
+The Python interface runs evaluation and returns the summary:
+
+```python
+from dci_bench import DCIBench, get_tasks
+
+evaluation = DCIBench(tasks=["scientific_zh", "enterprise_zh"])
+results = evaluation.run(
+    model="Qwen3.8-27B",
+    split="dev",
+    output_folder="results/Qwen3.8-27B/python-selected-dev",
+)
+```
+
+The CLI defaults to a plan and `--split smoke`; add `--execute` to run or
+`--preflight-only` for CPU checks. Available splits are `smoke`, `dev` and `test`.
+Omitting `--tasks` selects all 20 tasks. Space-separated, comma-separated and
+repeated task arguments are supported; repeated task names run once.
+`--full` remains an alias for `--split test`, and can be combined with `--tasks`.
+Both Lite and Full candidate pools are evaluated for each selected task.
+Subset summaries report `selected_tasks`, `excluded_tasks` and
+`complete_scope: false`; their macro metrics cover the selected tasks.
+
+Local presets keep their existing deployment: `Qwen3.8-27B` uses vLLM and
+`MiniCPM5-2B` uses SGLang. They require the existing model files, environments
+and four RTX 5090 GPUs. For another model or an already running service, supply
+`--backend-manifest` and its matching `--model` key; remote APIs also require
+`--prices`. The Python API accepts `backend_manifest`, `prices`, `suite`, and
+`resume` as well. See the [selection and service examples](docs/benchmark_v2.md).
+After an editable install (`pip install -e .`), `dci-bench` exposes the same CLI.
 
 ## Current document benchmark: Lite / Full
 
 The current suite is `benchmark_v2_20261103_v1`. Sampling uses seed 42,
 deduplication and source/parallel-group separation. Both tiers use the same
-queries, prompts and cumulative token budget. Lite contains 200 documents per
+queries and prompts. Lite contains 200 documents per
 query and is nested in Full's 1,000; both retain all labelled positives.
 
 The [2026-11-16 positive-count revision](docs/benchmark_pos10_20261116.md)
@@ -34,24 +90,28 @@ These are prepared data and planned execution counts, not completed model runs.
 The 2026-11-03 acceptance records 20/20 tasks and 40/40 data preflights with no
 model calls. See the [data acceptance](docs/benchmark20_20261103.md),
 [sampling configuration](configs/benchmark_v2.json), and
-[execution/calibration guide](docs/benchmark_v2.md).
+[execution guide](docs/benchmark_v2.md).
 
 The profiles are `document-pool-v2-lite` and `document-pool-v2-full`:
 
-- Default cumulative input + output budget: **64,000 tokens**, including cached
-  input; request context: 65,536; maximum output per request: 1,024 tokens.
-- Tool output: 8 KiB; up to 12 search/read rounds and 24 tool calls, with final
-  submission and at most one repair also charged to the token budget.
+- No cumulative token budget, budget selection, dynamic finalization, or fixed
+  search/tool-call count. Models decide when to submit; one final repair is allowed.
+- Safety limits: **1,000,000 trajectory tokens and 1 hour per sample**. Hitting
+  a limit fails the sample and preserves its trace, without a forced final response.
+- No shared 1,024-token output cap. The service's native output and context
+  capacities still apply; the existing Qwen deployment has a 65,536-token context.
+- Tool output remains 8 KiB. Trajectory length counts history once; cumulative
+  provider usage is retained only for reporting and API billing.
 - At least one nonempty `read` receipt is required. Bash reads do not create
   receipts. The current prompts allow installed commands, pipelines, loops and
   scripts without prescribing a retrieval strategy or command order.
-- No default per-sample or whole-run wall-time limit. Individual Bash calls
+- No default whole-run wall-time limit. Individual Bash calls
   retain their default 10-second / maximum 60-second limits. Hardware, elapsed
   time and P95 are descriptive, not cross-hardware quality gates.
 
-Formal test execution requires complete development calibration at 32k/64k/96k,
-validated budget selection, and matching data, code, runtime and backend
-identities. Smoke validates the execution chain; it does not establish a formal
+Formal test execution requires complete frozen data and matching code, runtime
+and backend identities. `--full` runs test directly after preflight and serving
+warmup; the three-arm budget calibration was removed. Smoke validates the execution chain; it does not establish a formal
 ranking, throughput acceptance or the effect of changing runtime.
 
 ## Qwen3.8-27B smoke on four RTX 5090 GPUs
@@ -87,13 +147,11 @@ cap on the Pi subprocess; it adds allowance for queued bridge startup.
 `--serving-smoke-only` with `DRY_RUN=0` checks the GPU
 service and synthetic protocol requests without running the benchmark.
 
-The v3 budget controller counts the Inspect-normalized request with the serving
-model's `/tokenize` endpoint, checks every request against the remaining budget,
-and compares the count with returned usage. The launcher automatically checks
-four synthetic request shapes first and saves `tokenizer-preflight.json`;
-a mismatch stops execution before benchmark queries. The 32k/64k/96k budgets
-and one final repair remain unchanged. See the
-[budget policy and validation](docs/benchmark_v2.md#协议与运行).
+New document runs do not require a `/tokenize` endpoint or budget reservations.
+Reports include F1, Recall/nDCG, complete-trajectory token length, actual API
+usage/cost, failures and timing. The new contract is
+`dci-document-pool-v3-unbudgeted`; old budgeted runs cannot be resumed under it.
+See the [execution policy and launch commands](docs/benchmark_v2.md).
 
 Each run gets a fresh directory under
 `results/Qwen3.8-27B/benchmark-v2-smoke-runs/`; failures retain their logs and

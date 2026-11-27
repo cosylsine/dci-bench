@@ -1,0 +1,234 @@
+{
+  "schema_version": "dci-encyclopedia-sources-v1",
+  "build_entrypoint": "scripts/prepare_encyclopedia_sources.py build",
+  "connector_scope": "generic_jsonl identifies snapshot transport only; the TSV, native QA JSONL and Parquet inputs require the source-specific builders. Do not use scripts/data_pipeline.py build with this plan.",
+  "raw_root": "/mnt/afs2/202611/embedding_models/dci-bench/raw_data",
+  "eval_root": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data",
+  "sources": [
+    {
+      "connector": "generic_jsonl",
+      "input_kind": "retrieval",
+      "domain": "encyclopedia",
+      "id": "encyclopedia_miracl_zh_dev",
+      "language": "zh",
+      "revision": "5be20db9509754dadad47689368639fcec739c00",
+      "license": "Apache-2.0 dataset metadata; Wikipedia source text attribution and share-alike terms retained",
+      "options": {
+        "dataset": "miracl/miracl",
+        "files": [
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-0.jsonl.gz",
+            "name": "corpus/docs-0.jsonl.gz",
+            "bytes": 97061486,
+            "sha256": "b036ba6a927a4598b314de55a1de200d2a619b28b4327f49e97ec4233d324827"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-1.jsonl.gz",
+            "name": "corpus/docs-1.jsonl.gz",
+            "bytes": 85538355,
+            "sha256": "d6db9e242bdebeac76f586c0ec9a6301a9ec4a52c64c71949945ba5983467506"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-2.jsonl.gz",
+            "name": "corpus/docs-2.jsonl.gz",
+            "bytes": 80287705,
+            "sha256": "29f1b1e3bec59770367be71d1698a7afaf7efb8006d168d40a2815025c8d1b43"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-3.jsonl.gz",
+            "name": "corpus/docs-3.jsonl.gz",
+            "bytes": 76098139,
+            "sha256": "9cfc76c7f9ec9edc12d351913ba0f33a96d496a7449b46a6488f77668acf178d"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-4.jsonl.gz",
+            "name": "corpus/docs-4.jsonl.gz",
+            "bytes": 60594024,
+            "sha256": "d47cef57928c3452d95cc8499dea37ce6e589808a9315ab2cf9809a23fe349b5"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-5.jsonl.gz",
+            "name": "corpus/docs-5.jsonl.gz",
+            "bytes": 50492481,
+            "sha256": "17e1d4bf36d3992ccf5c519522ed1dcf896cb72772907e973bfcf1b2dd993e28"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-6.jsonl.gz",
+            "name": "corpus/docs-6.jsonl.gz",
+            "bytes": 76002940,
+            "sha256": "4b3cdc7aeefc01ca4c2f55ba16ac80d773393068b78d4f971fc3c25c6fb9a859"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-7.jsonl.gz",
+            "name": "corpus/docs-7.jsonl.gz",
+            "bytes": 71709349,
+            "sha256": "e7541af8c2fb7a96cff271e06047f0b4f00372b205735fabeed6217f9a7bb334"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-8.jsonl.gz",
+            "name": "corpus/docs-8.jsonl.gz",
+            "bytes": 72069621,
+            "sha256": "f456671170b8286ede8f81feb9d365750af5027465399f63445a441fc96c41a7"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/miracl-corpus-v1.0-zh/docs-9.jsonl.gz",
+            "name": "corpus/docs-9.jsonl.gz",
+            "bytes": 63401726,
+            "sha256": "6c8193e14aafd93fb1ee57eac4f1171a44a0c975ebdefd6e9df1903c1b2fd7ca"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl/resolve/5be20db9509754dadad47689368639fcec739c00/miracl-v1.0-zh/topics/topics.miracl-v1.0-zh-dev.tsv",
+            "name": "queries.tsv",
+            "bytes": 16903,
+            "sha256": "5b284a9aabf08bb2d1c88ed7ea276025c9d23846457c5350dc8d391b5e0d0a13"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl/resolve/5be20db9509754dadad47689368639fcec739c00/miracl-v1.0-zh/qrels/qrels.miracl-v1.0-zh-dev.tsv",
+            "name": "qrels.tsv",
+            "bytes": 94140,
+            "sha256": "5546474d3dc8139014e6571e9f4041848bb0a314ca6d2d4bac708174d71c59eb"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl-corpus/resolve/d921ec7e349ce0d28daf30b2da9da5ee698bef0d/README.md",
+            "name": "corpus_README.md",
+            "bytes": 6851,
+            "sha256": "e8779ef1087590dae1d74396ca575e792f3fd1a3bcf2aa3caf6b2733c4f41bad"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/miracl/miracl/resolve/5be20db9509754dadad47689368639fcec739c00/README.md",
+            "name": "queries_README.md",
+            "bytes": 3557,
+            "sha256": "218fdac67872c9732e8b35416c650582837c27923a7e579ab2d4f446a3199218"
+          }
+        ],
+        "max_bytes": 2000000000,
+        "timeout": 45,
+        "retries": 2
+      },
+      "metadata": {
+        "transport": "direct HTTPS; urllib ProxyHandler({}); no environment proxies",
+        "corpus_scope": "full source corpus",
+        "repository_revisions": {
+          "miracl_corpus": {
+            "dataset": "miracl/miracl-corpus",
+            "revision": "d921ec7e349ce0d28daf30b2da9da5ee698bef0d"
+          },
+          "miracl_queries": {
+            "dataset": "miracl/miracl",
+            "revision": "5be20db9509754dadad47689368639fcec739c00"
+          }
+        }
+      }
+    },
+    {
+      "connector": "generic_jsonl",
+      "input_kind": "retrieval",
+      "domain": "encyclopedia",
+      "id": "encyclopedia_musique_ans_dev",
+      "language": "en",
+      "revision": "c8f4f8c9465fb69d31a8eae894c3fd509c4ca321",
+      "license": "CC-BY-4.0 (MuSiQue official dataset); Wikipedia source text terms retained",
+      "options": {
+        "dataset": "dgslibisey/MuSiQue",
+        "files": [
+          {
+            "url": "https://hf-mirror.com/datasets/dgslibisey/MuSiQue/resolve/c8f4f8c9465fb69d31a8eae894c3fd509c4ca321/musique_ans_v1.0_dev.jsonl",
+            "name": "musique_ans_v1.0_dev.jsonl",
+            "bytes": 30439728,
+            "sha256": "15fa63794d18a94ce12411aca6e2327e65b6e83b0b1490efab3f1962e48abf3b"
+          }
+        ],
+        "max_bytes": 2000000000,
+        "timeout": 45,
+        "retries": 2
+      },
+      "metadata": {
+        "transport": "direct HTTPS; urllib ProxyHandler({}); no environment proxies",
+        "corpus_scope": "union of official answerable dev candidate paragraphs",
+        "repository_revisions": {
+          "musique": {
+            "dataset": "dgslibisey/MuSiQue",
+            "revision": "c8f4f8c9465fb69d31a8eae894c3fd509c4ca321"
+          }
+        }
+      }
+    },
+    {
+      "connector": "generic_jsonl",
+      "input_kind": "retrieval",
+      "domain": "encyclopedia",
+      "id": "encyclopedia_hotpotqa_beir_test",
+      "language": "en",
+      "revision": "a7e8bab212f5a89f9be1bc9b654aa6dfa317f32b",
+      "license": "CC-BY-SA-4.0",
+      "options": {
+        "dataset": "BeIR/hotpotqa",
+        "files": [
+          {
+            "url": "https://hf-mirror.com/datasets/BeIR/hotpotqa/resolve/a7e8bab212f5a89f9be1bc9b654aa6dfa317f32b/corpus/corpus-00000-of-00001.parquet",
+            "name": "corpus.parquet",
+            "bytes": 975977704,
+            "sha256": "23975eb1ce371778a38b49a4cc0ca23998b4e1979ee31d02b3032a3e0cd5d62e"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/BeIR/hotpotqa/resolve/a7e8bab212f5a89f9be1bc9b654aa6dfa317f32b/queries/queries-00000-of-00001.parquet",
+            "name": "queries.parquet",
+            "bytes": 8454589,
+            "sha256": "d41577e0c9c418e7a519e8e8d8f5ebeb6cf9e180117a3db7005c49483954fa21"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/BeIR/hotpotqa-qrels/resolve/b15429e9244c8ec966985d7778427c3b1543b314/test.tsv",
+            "name": "qrels.tsv",
+            "bytes": 532620,
+            "sha256": "20d35d40a234e9bd0a561344b76077cea07a2f74d9cb80b8ce1e75408b596247"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/BeIR/hotpotqa/resolve/a7e8bab212f5a89f9be1bc9b654aa6dfa317f32b/README.md",
+            "name": "BEIR_README.md",
+            "bytes": 10434,
+            "sha256": "98cd56815a8249f567cd78d14e775d543ff37dd4f3b8761482a68416d355eddc"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/BeIR/hotpotqa-qrels/resolve/b15429e9244c8ec966985d7778427c3b1543b314/README.md",
+            "name": "qrels_README.md",
+            "bytes": 13995,
+            "sha256": "fd34a2830e557f1e32d46d0b34a218d280c9800ee4071579610d4ff587b4fd45"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/hotpotqa/hotpot_qa/resolve/1908d6afbbead072334abe2965f91bd2709910ab/fullwiki/validation-00000-of-00001.parquet",
+            "name": "official_fullwiki_dev.parquet",
+            "bytes": 28041820,
+            "sha256": "78933c0a31a5f7b420d4effdf4cd4eed573b28c6a3da6179dcf7a02b39e51d03"
+          },
+          {
+            "url": "https://hf-mirror.com/datasets/hotpotqa/hotpot_qa/resolve/1908d6afbbead072334abe2965f91bd2709910ab/README.md",
+            "name": "HotpotQA_README.md",
+            "bytes": 9522,
+            "sha256": "3cfab003a856275d3198b031c6b2ac46c63178fb462a4123705f652b71b22813"
+          }
+        ],
+        "max_bytes": 2000000000,
+        "timeout": 45,
+        "retries": 2
+      },
+      "metadata": {
+        "transport": "direct HTTPS; urllib ProxyHandler({}); no environment proxies",
+        "corpus_scope": "full source corpus",
+        "repository_revisions": {
+          "hotpot": {
+            "dataset": "BeIR/hotpotqa",
+            "revision": "a7e8bab212f5a89f9be1bc9b654aa6dfa317f32b"
+          },
+          "hotpot_qrels": {
+            "dataset": "BeIR/hotpotqa-qrels",
+            "revision": "b15429e9244c8ec966985d7778427c3b1543b314"
+          },
+          "hotpot_original": {
+            "dataset": "hotpotqa/hotpot_qa",
+            "revision": "1908d6afbbead072334abe2965f91bd2709910ab"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -27,7 +27,8 @@ from dci_bench.data.document_runtime import (
     workspace_prefetch_config,
 )
 from dci_bench.protocol.contracts import (
-    CONTEXT_POLICY, MAX_AGENT_STEPS, MAX_TOTAL_MODEL_TOKENS, SAMPLE_TIMEOUT_SECONDS, protocol_contract,
+    CONTEXT_POLICY, EXECUTION_POLICY, MAX_AGENT_STEPS, MAX_TOTAL_MODEL_TOKENS,
+    MAX_TRAJECTORY_TOKENS, SAMPLE_TIMEOUT_SECONDS, protocol_contract,
 )
 from dci_bench.results.protocol import sample_directory_name, write_json_atomic
 from dci_bench.scoring.retrieval import normalize_metric_ks, score_query, zero_metrics
@@ -337,10 +338,14 @@ class BridgePortPool:
                 self._in_use.add(port)
             yield port
         finally:
-            if "port" in locals():
-                async with self._lock:
-                    self._in_use.remove(port)
-            self._semaphore.release()
+            # Inspect cancels the whole sample scope on a time limit. Awaiting
+            # this lock in that scope would be canceled again, leaking the
+            # port and eventually blocking every later sample in the batch.
+            with anyio.CancelScope(shield=True):
+                if "port" in locals():
+                    async with self._lock:
+                        self._in_use.remove(port)
+                self._semaphore.release()
 
 
 @asynccontextmanager
@@ -452,6 +457,7 @@ def pi_dci_solver(
                                     model="inspect",
                                     timeout_seconds=timeout_seconds,
                                     max_agent_steps=MAX_AGENT_STEPS,
+                                    max_trajectory_tokens=MAX_TRAJECTORY_TOKENS,
                                     context_window=model_context_window,
                                     task_instruction=task_instruction,
                                     agent_runtime=agent_runtime,
@@ -478,6 +484,7 @@ def pi_dci_solver(
                                     model="inspect",
                                     timeout_seconds=timeout_seconds,
                                     max_agent_steps=MAX_AGENT_STEPS,
+                                    max_trajectory_tokens=MAX_TRAJECTORY_TOKENS,
                                     context_window=model_context_window,
                                     task_instruction=task_instruction,
                                     agent_runtime=agent_runtime,
@@ -502,6 +509,8 @@ def pi_dci_solver(
             "failure_kind": result.failure_kind,
             "contract_version": result.contract_version,
             "usage_summary": result.usage_summary,
+            "trajectory_tokens": result.trajectory_tokens,
+            "trajectory_token_method": result.trajectory_token_method,
             "agent_steps": result.agent_steps,
             "tool_calls": result.tool_calls,
             "final_output_adapter": result.final_output_adapter,
@@ -608,12 +617,14 @@ def mteb_llm_retrieval_single(
         ),
         sandbox="local",
         time_limit=SAMPLE_TIMEOUT_SECONDS,
+        token_limit=None,
         metadata={
             "inspect_sandbox": "local",
             "tool_sandbox": "bubblewrap",
             "task_name": task_name,
             "task_instruction": effective_task_instruction,
             "metric_ks": list(ks),
+            **({"execution_policy": EXECUTION_POLICY} if EXECUTION_POLICY is not None else {}),
         },
     )
     return _attach_workspace_prefetcher(task, workspace_prefetcher)
@@ -653,7 +664,10 @@ def mteb_llm_retrieval(
     if model_context_window < 1:
         raise ValueError("model_context_window must be at least 1")
     candidate_policy = protocol_contract().get("candidate_pool")
-    if candidate_policy and model_context_window != candidate_policy["context_window"]:
+    candidate_execution = candidate_policy.get("execution_policy", {}) if candidate_policy else {}
+    if (candidate_policy
+            and candidate_execution.get("mode") != "unbudgeted"
+            and model_context_window != candidate_policy["context_window"]):
         raise ValueError("model context window does not match the document-pool protocol")
     task_spec = get_task(task_name)
     effective_task_instruction = (
@@ -704,6 +718,7 @@ def mteb_llm_retrieval(
         ),
         sandbox="local",
         time_limit=SAMPLE_TIMEOUT_SECONDS,
+        token_limit=None,
         metadata={
             "inspect_sandbox": "local",
             "tool_sandbox": "bubblewrap",
@@ -715,6 +730,7 @@ def mteb_llm_retrieval(
             "max_concurrency": max_concurrency,
             "bridge_ports": list(pool.ports),
             "model_context_window": model_context_window,
+            **({"execution_policy": EXECUTION_POLICY} if EXECUTION_POLICY is not None else {}),
         },
     )
     return _attach_workspace_prefetcher(task, workspace_prefetcher)

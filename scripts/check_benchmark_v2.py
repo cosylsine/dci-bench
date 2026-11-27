@@ -17,6 +17,8 @@ import threading
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+# Select the document generation contract before constructing the synthetic backend.
+os.environ.setdefault('DCI_PROTOCOL_PROFILE', 'document-pool-v2-lite')
 from dci_bench.backends.manifest import build_api_manifest
 from dci_bench.results.protocol import write_json_atomic
 from scripts.check_inspect_parallel import free_blocks
@@ -34,7 +36,7 @@ def main(argv=None):
         if not os.access(executable, os.X_OK):
             raise RuntimeError('sandbox dependency missing; run bash scripts/ensure_pool_smoke_tools.sh')
     args.output = args.output.resolve()
-    plan = build_plan(args.suite.resolve(), split='dev', concurrency=4, token_budget=64000,
+    plan = build_plan(args.suite.resolve(), split='dev', concurrency=4,
                       backend_path=None, allow_partial=True)
     jobs = [job for job in plan['jobs'] if job['task_id'] == args.task]
     if len(jobs) != 2:
@@ -69,6 +71,9 @@ def main(argv=None):
                 self.send_error(404)
                 return
             request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if 'max_tokens' in request or 'max_completion_tokens' in request:
+                self.send_error(400, 'unbudgeted probe received a uniform output cap')
+                return
             if request.get('stream'):
                 self.send_error(400, 'CPU probe uses nonstreaming responses')
                 return
@@ -120,10 +125,8 @@ def main(argv=None):
         samples = []
         for job in jobs:
             env = dict(os.environ, DCI_PROTOCOL_PROFILE='document-pool-v2-' + job['tier'],
-                       DCI_DOCUMENT_TOKEN_BUDGET='64000', DCI_WORKSPACE_PREFETCH='1',
+                       DCI_WORKSPACE_PREFETCH='1',
                        DCI_WORKSPACE_PREFETCH_BATCH_SIZE='4', DCI_API_KEY='synthetic-not-a-secret',
-                       DCI_TOKEN_COUNT_BASE_URL=backend['backend']['base_url'],
-                       DCI_TOKEN_COUNT_MODEL=model, DCI_TOKEN_COUNT_PYTHON=sys.executable,
                        TMPDIR=str(args.output / 'scratch'))
             env['NO_PROXY'] = env['no_proxy'] = 'localhost,127.0.0.1,::1'
             code = run_child(command_for(job, args, model), env=env,
@@ -133,6 +136,9 @@ def main(argv=None):
             run = args.output / 'evaluation' / model / job['task_id'] / 'runs' / ('dev-' + job['tier'])
             rows = completed_samples(run, job)
             if not all(row['valid'] and row['usage']['available']
+                       and row['usage']['total_tokens'] == 390
+                       and row.get('trajectory_tokens') == 130
+                       and row.get('trajectory_token_method') == 'final_request_input_plus_output'
                        and row['stage_timing'].get('bash_calls') == 1
                        and all(row['stage_timing'].get(key, -1) >= 0 for key in (
                            'workspace_prepare_seconds', 'workspace_cleanup_seconds',
@@ -159,10 +165,12 @@ def main(argv=None):
             if list((args.output / 'scratch').glob('dci-query-*')):
                 raise RuntimeError('query workspace remains after evaluation lifecycle cleanup')
             samples.extend(rows)
-        if not token_counts:
-            raise RuntimeError('CPU batches did not exercise token counting')
+        if token_counts:
+            raise RuntimeError('unbudgeted CPU batches unexpectedly requested budget tokenization')
         result = {'status': 'passed', 'evaluations': len(samples), 'http_requests': len(requests),
-                  'token_count_requests': len(token_counts), 'token_counting': 'synthetic fixture',
+                  'token_count_requests': len(token_counts), 'token_counting': 'provider usage for reporting only',
+                  'trajectory_tokens_per_sample': 130, 'api_usage_tokens_per_sample': 390,
+                  'uniform_output_cap_sent': False,
                   'capacities': [200, 1000], 'concurrency': 4, 'resume_new_requests': 0,
                   'resume_scenario': 'after_query_publication_before_batch_aggregation_in_disposable_copy',
                   'query_workspace_cleanup_verified': True,

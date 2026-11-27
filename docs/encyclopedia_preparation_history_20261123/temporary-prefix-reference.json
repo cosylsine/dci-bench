@@ -1,0 +1,8 @@
+{
+  "temporary_file": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/encyclopedia_20261123_v1/releases/.encyclopedia_miracl_zh_dev.staging-53570ab267084583af1bfa0ac2767048/documents.jsonl",
+  "bytes": 707625234,
+  "sha256": "099996fc15c4ffce60db23bfe6dbcd32b7e970a811715cb4cb8b17bade6fc67c",
+  "preserved_content": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/encyclopedia_20261123_v1/releases/encyclopedia_miracl_zh_dev/documents.jsonl",
+  "reconstruction": "copy the first bytes bytes from preserved_content",
+  "reason": "This unpublished temporary prefix is byte-identical to the complete retained corpus; reclaim temporary workspace only"
+}

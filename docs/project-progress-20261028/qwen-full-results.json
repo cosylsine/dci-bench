@@ -14,7 +14,11 @@
   "scoring": {
     "invalid": "zero",
     "aggregation": "equal-task macro",
-    "f1_precision_denominator": "actual returned prefix length up to 10"
+    "f1_precision_denominator": "actual returned prefix length up to 10",
+    "f1_display_label": "F1",
+    "f1_window": "complete returned list; valid outputs contain 1..10 unique document IDs",
+    "f1_formula": "2 * hits / (returned_count + relevant_count), computed per query before averaging",
+    "f1_storage_key": "f1_at_10"
   },
   "tiers": {
     "lite": {

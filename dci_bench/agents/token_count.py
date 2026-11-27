@@ -1,6 +1,6 @@
 """Count Pi chat requests after the Inspect OpenAI-compatible conversion.
 
-JSONL subprocess protocol; production uses the running vLLM CPU /tokenize route.
+JSONL subprocess protocol; production uses the running serving CPU /tokenize route.
 Local tokenizer mode is for offline regression tests, never an implicit fallback.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ async def normalize_request(request: dict, model: str) -> dict:
     return {
         "model": model,
         "messages": await messages_to_openai(messages),
-        **({"tools": tools} if tools else {}),
+        **({"tools": tools, "tool_choice": request.get("tool_choice", "auto")} if tools else {}),
         "chat_template_kwargs": request["chat_template_kwargs"],
         "add_generation_prompt": True,
         "add_special_tokens": False,

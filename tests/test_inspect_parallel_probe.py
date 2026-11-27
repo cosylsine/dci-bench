@@ -13,6 +13,37 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class InspectParallelProbeTests(unittest.TestCase):
+    def test_probe_rejects_missing_bash_or_read_output_in_model_history(self):
+        from inspect_ai.model import ChatMessageTool
+
+        for broken in ('bash', 'read'):
+            with self.subTest(broken=broken), tempfile.TemporaryDirectory() as temporary:
+                args = argparse.Namespace(
+                    runtime=ROOT, runtime_config=None, output=Path(temporary) / 'probe',
+                    samples=1, port=19131, sample_timeout_seconds=600)
+                callbacks = []
+
+                def get_model(_name, *, custom_outputs):
+                    callbacks.append(custom_outputs)
+                    return object()
+
+                def evaluate(*_args, **_kwargs):
+                    proof = (args.output / 'workspace/corpus/probe.md').read_text().split('bridge-proof=')[1].strip()
+                    messages = [ChatMessageTool(
+                        tool_call_id='isolation', function='bash',
+                        content='exit_code=0' if broken == 'bash' else f'bridge-stdout={proof}\nexit_code=0')]
+                    if broken == 'read':
+                        messages.append(ChatMessageTool(
+                            tool_call_id='receipt', function='read', content='{"doc_id":"probe"}'))
+                    callbacks[0](messages, [], 'auto', None)
+                    self.fail('the probe accepted a missing tool result')
+
+                with patch.dict('os.environ'), patch('inspect_ai.model.get_model', side_effect=get_model), \
+                        patch('inspect_ai.eval', side_effect=evaluate):
+                    with self.assertRaisesRegex(RuntimeError, 'did not survive'):
+                        probe.child(args)
+                self.assertFalse((args.output / 'result.json').exists())
+
     def test_sample_limit_and_empty_output_report_sample_instead_of_json_error(self):
         cases = [
             (SimpleNamespace(type='time', limit=120), '', 'q7 hit time limit \\(120\\)'),

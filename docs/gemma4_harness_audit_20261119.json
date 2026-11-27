@@ -1,0 +1,147 @@
+{
+  "schema_version": "dci-harness-audit-v1",
+  "created_at": "2026-11-19T15:09:14.183418+00:00",
+  "audited_run": "results/gemma-4-31B-it/test16-unbudgeted-20261119-v1",
+  "old_artifacts_modified": false,
+  "retrieval_scores_republished": false,
+  "retrieval_quality_validated_after_repair": false,
+  "gpu_started_for_repair_validation": false,
+  "evidence_directory": "results/harness-audit/20261119-gemma4-harnessfix",
+  "evidence_sha256": {
+    "python-targeted.log": "590a7642f27a7cf1506c20d1a5aa1f19b90b604de1f38d1193e52ad5df47c635",
+    "launcher-contract-tests-final.log": "e2563818b192bd996908d4bcb0db02ee2deb145ebcd1e98a5076eeded7251c17",
+    "time-policy-tests-final.log": "f799bc1135bbdaedbc506daf99865430b53aa087e9d29f563109f683297b26a1",
+    "inspect-runtime-tests.log": "aa325059f2536001ffcb3702467e3781bf97ef8776dc926a2ddbee41988f0ef0",
+    "timeout-fallback-tests.log": "3f83fd4c656cc5fbcf05efc61f43aa405f8fdaffdc835f741ceb63473215ce79",
+    "pi-tests-combined.log": "b2bc15a997213eec0fa5af7bbc3d23abf753a3223b136ebde4aebe163b11ae6e",
+    "pi-token-tests-final.log": "576f299ea795f53625703680e61684a3086ba7103b1f3bf9388538569ff74f6a",
+    "pi-check-full.log": "ba941578acf7667a356769359d0de9c444d646d00c2e8e0aaf250078c9cde1f3",
+    "pi-check-dci.log": "10d508d06899f658786272de58ecf7258fd611be9385c6ee44e9bda05eb8d281",
+    "model-harness-tests-final.log": "d82e4b40217b8159211ead7aba1deec79c1cab1673f0904c5cb6cfec635ba7e0",
+    "model-harness-invalid-final.log": "091605580f7877c72c024e8d882f88ace91f5d81ff601e81d77faa144339c4ca",
+    "model-harness-frozen-final.log": "c8df18f4cbe2daa64d7bcfe1002c854d7fb3bc1913892c4d92e571e479c8e51d",
+    "frozen-inspect-probe.log": "3e647848b6ab0735defbce3dcc58a3de9e037cedef9ec7defcdf8d96ec53cd61",
+    "frozen-inspect-probe/result.json": "e1ad824bae14d5693d5f3989b4d675b2bb1006ed1045beca53c687686b1c76fd",
+    "trajectory-audit/audit-summary.json": "8234dec2d4e185d2dd4c51d0c8846a2b7ea4520a44a923b207adf926a47e6451",
+    "trajectory-audit/trace-summary.json": "909525f40dfacccf291cabd109f737c4b675c20b244b0ae757b1ca251f61ac1b",
+    "trajectory-audit/candidate-mismatch.json": "44076a969ecf00375288c12f2ff6ccd50b34397f6447256c0f5d741e0b2686ad",
+    "trajectory-audit/audit_gemma4.py": "2ec0dd4b49809dea36541302483f37324439eb9a1fb4a444f32a83064de988fc",
+    "trajectory-audit/inspect_traces.py": "13ea0db29a6d84f32b6528dfad3f29cc7a1bf651cac7689abf767b15061ec49d",
+    "model-harness-all-final.log": "f89e3a6ce1fbdf8b72b1830353ea3c309bc884c5fdf1314ecdf0f734ecdd19da",
+    "model-harness-all-usage-final.log": "8b3de806021268fe994893250693527bae26bb514d514f3eb03e05f264432e2b",
+    "preservation.json": "0ea2f47328996e150532b8cfef00be67269de0f711841e6c987bd4ab2a5d4379"
+  },
+  "repair_source_sha256": {
+    "pi-dci/scripts/dci-run.ts": "27795beb529f85a99f5a750532c4ff5920d9395cb6995c8e734094c8c72530e6",
+    "pi-dci/scripts/dci-run.test.ts": "0f8956af21d924462e8a8030ba873049656ae9cba1083e583251f1dc3523ad92",
+    "pi-dci/scripts/adapters/inspect-bridge.ts": "6696e9a186e6153ae6814b6b47e2a23ea285af8e6b42267a37cd005351b0090f",
+    "pi-dci/scripts/adapters/inspect-bridge.test.ts": "8c37fd793989f98a8117e71ecc52f0c44fd3a6305f26936d8fbbc0b9f7459f95",
+    "dci_bench/tasks/mteb_llm_retrieval.py": "a7d3692407bbd411dc31a9c481115641ec2976ba9095458998f5c21426d468be",
+    "scripts/inspect_local_runtime.py": "b2445da4d512e5bb6f45a451d7b7d6dc950c3268431448bdf8de8a768ad2a97e",
+    "scripts/check_inspect_parallel.py": "4831369d7b225683a6f085b99ac1e3928b7f8b44ed49c4addcb0e2fb951d16af",
+    "scripts/check_model_harness.py": "1367fb238480d433c9ce3e83657c70b577dc83c63dec1bb5fe07c1dd747d0cab",
+    "scripts/run_benchmark_v2.py": "229b446ed8d33fe1cbb5f2357e444dfaf1cbd8394f41e7aa534b4545f63257ac",
+    "scripts/launch_benchmark20_gemma4_5090.sh": "43649aa8d90d043b81ef90db7aa4f451bb4ce9674eccac112a0b097248328f6a",
+    "scripts/launch_benchmark20_qwen38_5090.sh": "8b90cb759ba2610e22f385b132ba323b7f12c8cbb59dbd41b81b182132416934",
+    "scripts/launch_benchmark20_minicpm5_5090.sh": "c9e57568557f897e68fef0b50551ef2c71351915b8d89e13e0974c2aaf1aa4ef",
+    "tests/test_bridge_cancellation.py": "59dd2aa4b756c5551c75efe278bad74c7e2067cea7a7ee9f414b2ac0fbce139b",
+    "tests/test_benchmark_progress.py": "1982446195c0770c73d3e1f941bc34f33c5fc5f21649af5466fce215d1d41f99",
+    "tests/test_inspect_local_runtime.py": "de1b18521aa8159bb5ddac79b99cea720884ee44e489fcc581a60f8f65b76d00",
+    "tests/test_inspect_parallel_probe.py": "9fcb779a1313ea989233421d1e613895d77d6d2936c3e9ac085a9c49d9077ff5",
+    "tests/test_model_harness_probe.py": "4065d5530f15a7d01e7b675949d16e90eda2907c491dbd3462aa6a9ea0b38533",
+    "tests/test_benchmark20_launcher.py": "d773f5e132c3582fe10a14f5c2a45ca0777b1cc160a2279195ee8a0b6419f1e6",
+    "tests/test_benchmark_v2_time_policy.py": "da580d40001fd2c369bd1c5f94854dc25ace01bcd09e9cedde1d6f19f7f90165"
+  },
+  "confirmed_causes": [
+    {
+      "component": "bridge_port_pool",
+      "cause": "AnyIO level cancellation interrupted awaited cleanup; each timed-out lease leaked one slot.",
+      "observed_real_timeouts": 4,
+      "observed_starved_timeout_results": 15,
+      "missing_query_directories": 9,
+      "repair": "Shield only the lease cleanup; release the port and semaphore on cancellation."
+    },
+    {
+      "component": "document_final_parser",
+      "english_completed": 100,
+      "english_invalid_json": 97,
+      "fenced_answers_passing_strict_schema_candidate_pool_and_read_gate": 97,
+      "diagnostic_only": true,
+      "repair": "Unwrap one complete json code fence, preserve raw text and adapter metadata, then enforce existing acceptance gates."
+    },
+    {
+      "component": "inspect_0_3_260_finish_reason",
+      "observed_boundary_input_tokens": 65523,
+      "observed_boundary_output_tokens": 13,
+      "cause": "Inspect serialized internal max_tokens as stop; Pi attempted repair on a truncated native Gemma tool prefix.",
+      "repair": "Pinned-version in-memory serializer correction plus TS length aliases and terminal length failure without repair."
+    }
+  ],
+  "additional_repairs": [
+    "Preserve Bash stdout/stderr, explicit empty output, numeric exit code and success/nonzero_exit/error/terminated status.",
+    "Suppress tool schemas when toolChoice is none.",
+    "Require real Pi/Inspect/model/search/read/final acceptance before all three local launchers enter benchmark batches.",
+    "Cross-check unpredictable tool body round trips and native Pi/Inspect usage when both are available; missing usage remains unknown and does not reject a valid answer.",
+    "Publish sealed sample progress and validity/failure counts every 30 seconds during a batch."
+  ],
+  "validation": {
+    "python_unique_targeted_tests_passed": 85,
+    "python_groups": {
+      "pool_progress_probe_runner": 28,
+      "launchers": 36,
+      "time_policy": 3,
+      "document_protocol": 5,
+      "inspect_runtime": 4,
+      "timeout_fallback": 4,
+      "http_model_harness_host_and_frozen": 5
+    },
+    "typescript_unique_targeted_tests_passed": 54,
+    "typescript_skipped_historical_local_tokenizer_tests": 2,
+    "frozen_parallel_probe_samples_passed": 4,
+    "frozen_parallel_probe_external_model_calls": 0,
+    "check_dci": "passed",
+    "full_npm_check": "failed_on_preexisting_model_catalog_and_downstream_type_errors",
+    "full_npm_check_type_errors": 801,
+    "package_files_changed": false,
+    "shell_syntax_and_git_diff_check": "passed",
+    "resolved_validation_failures": [
+      "Time-policy test fixture was updated to accept and exercise the new progress callback.",
+      "Isolated worktree gained its expected pi-dci sibling alias; token-budget integration then passed.",
+      "Provider assertion now accepts Inspect omitting redundant tool_choice when no tool schemas exist; invalid-answer gate then passed."
+    ],
+    "missing_usage_keeps_valid_answer_and_reports_unknown": "passed",
+    "preservation": {
+      "unrelated_parent_starting_dirty_files_byte_identical": 38,
+      "preexisting_pi_token_count_and_token_budget_files_byte_identical": true
+    },
+    "commands": {
+      "python_groups": [
+        "python -m unittest tests.test_bridge_cancellation tests.test_benchmark_progress tests.test_inspect_parallel_probe tests.test_benchmark_v2_runner -v",
+        "python -m unittest tests.test_benchmark20_launcher tests.test_benchmark_v2_time_policy tests.test_document_pool_v2_budgets -v",
+        "python -m unittest tests.test_inspect_local_runtime tests.test_pi_timeout_fallback -v",
+        "DCI_TEST_RUNTIME_CONFIG=<prepared-runtime-config> python -m unittest tests.test_model_harness_probe -v"
+      ],
+      "pi": "node --import tsx --test scripts/dci-run.test.ts scripts/adapters/inspect-bridge.test.ts scripts/token-budget.test.ts scripts/dci-code-run.test.ts scripts/dci-frozen-sandbox.test.ts",
+      "pi_frozen_environment": "DCI_TEST_FROZEN_RUNTIME_JSON contains VerifiedRuntime.to_payload() for the prepared runtime.",
+      "typecheck": "npm run check:dci",
+      "full_monorepo_check": "npm run check"
+    }
+  },
+  "remaining_boundaries": [
+    "Chinese repeated-search trajectories need fresh real-model verification; no repetition caps or forced finalization were introduced.",
+    "No corrected formal benchmark score exists yet.",
+    "The old remote platform process has not been stopped or hot-patched from this environment.",
+    "Full monorepo typecheck remains failing outside the modified DCI files."
+  ],
+  "recovery": {
+    "stop_old_platform_job_first": true,
+    "resume_old_run_with_changed_source": false,
+    "new_run_directory": "results/gemma-4-31B-it/test16-unbudgeted-20261119-v2-harnessfix",
+    "commands_documented_in": "docs/benchmark_v2.md",
+    "unchanged_execution_guards": {
+      "max_trajectory_tokens": 1000000,
+      "sample_timeout_seconds": 3600
+    },
+    "cumulative_token_budget": null
+  }
+}

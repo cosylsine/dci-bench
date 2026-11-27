@@ -2248,8 +2248,12 @@ def prepare_benchmark_v2(
     return manifest
 
 
-def audit_benchmark_v2(output_dir: Path) -> dict[str, Any]:
-    """Audit a prepared metadata-only suite without touching source bodies."""
+def audit_benchmark_v2(output_dir: Path, *, task_ids: Sequence[str] | None = None) -> dict[str, Any]:
+    """Audit frozen selection integrity and the requested tasks' pool metadata.
+
+    The manifest, split separation and query groups always cover all 20 tasks.
+    With ``task_ids``, only those tasks' pool files need to be available.
+    """
 
     output_dir = Path(output_dir)
     manifest = _json_load(output_dir / "manifest.json")
@@ -2269,6 +2273,9 @@ def audit_benchmark_v2(output_dir: Path) -> dict[str, Any]:
     tasks = manifest.get("tasks")
     if not isinstance(tasks, Mapping) or set(tasks) != set(TASK_IDS):
         raise ValueError("benchmark v2 manifest must contain all 20 tasks")
+    selected_tasks = set(tasks) if task_ids is None else set(task_ids)
+    if not selected_tasks or selected_tasks.difference(tasks):
+        raise ValueError('audit task_ids must select known benchmark tasks')
 
     memberships: dict[str, set[str]] = {}
     for task_id, task in tasks.items():
@@ -2315,6 +2322,8 @@ def audit_benchmark_v2(output_dir: Path) -> dict[str, Any]:
             raise ValueError(f"task {task_id} pools are invalid")
         if set(pools) != {"lite", "full"}:
             raise ValueError(f"task {task_id} pools must contain exactly lite and full")
+        if task_id not in selected_tasks:
+            continue
         payloads: dict[str, Mapping[str, Any]] = {}
         from dci_bench.data.document_pools import load_document_pool_manifest
 
@@ -2399,7 +2408,7 @@ def audit_benchmark_v2(output_dir: Path) -> dict[str, Any]:
     ready_for_formal = all(task.get("status") == "ready" for task in tasks.values())
     if bool(manifest.get("ready_for_formal")) != ready_for_formal:
         raise ValueError("ready_for_formal does not reflect all twenty complete tasks")
-    return {
+    result = {
         "schema_version": SCHEMA_VERSION,
         "status": manifest.get("status"),
         "ready_for_formal": ready_for_formal,
@@ -2408,6 +2417,9 @@ def audit_benchmark_v2(output_dir: Path) -> dict[str, Any]:
         "ready_tasks": sorted(task_id for task_id, task in tasks.items() if task.get("status") == "ready"),
         "blocked_tasks": sorted(task_id for task_id, task in tasks.items() if task.get("status") == "blocked"),
     }
+    if task_ids is not None:
+        result['audited_tasks'] = sorted(selected_tasks)
+    return result
 
 
 __all__ = [

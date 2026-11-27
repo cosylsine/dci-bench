@@ -1,4 +1,5 @@
 import argparse
+from copy import deepcopy
 import importlib.util
 import json
 import os
@@ -15,14 +16,15 @@ spec.loader.exec_module(runner)
 
 
 class BenchmarkV2RunnerTest(unittest.TestCase):
-    def test_fixed_budget_rejects_api_and_conflicting_calibration(self):
-        for extra in (['--split', 'dev'], ['--split', 'test', '--calibration', '/unused']):
-            with self.subTest(extra=extra), self.assertRaises(ValueError):
-                runner.main(['--suite', '/unused', '--fixed-budget-reason', 'User request', *extra])
-        with patch.object(runner, 'build_plan', return_value={'mode': 'api'}):
-            with self.assertRaisesRegex(ValueError, 'only for local'):
-                runner.main(['--suite', '/unused', '--split', 'test',
-                             '--fixed-budget-reason', 'User request'])
+    def test_legacy_budget_and_calibration_options_are_rejected(self):
+        for extra in (
+            ['--token-budget', '64000'],
+            ['--fixed-budget-reason', 'User request'],
+            ['--split', 'test', '--calibration', '/unused'],
+            ['--split', 'test', '--budget-selection', '/unused'],
+        ):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, 'removed'):
+                runner.main(['--suite', '/unused', *extra])
 
     def test_preflight_runs_all_40_jobs_with_bounded_overlap_and_isolated_profiles(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -44,9 +46,9 @@ while len(list(root.glob('*.ready'))) < 4:
 time.sleep(.03)
 print(json.dumps({'start': started, 'end': time.monotonic(),
                   'profile': os.environ['DCI_PROTOCOL_PROFILE'],
-                  'budget': os.environ['DCI_DOCUMENT_TOKEN_BUDGET']}))
+                  'has_budget_env': 'DCI_DOCUMENT_TOKEN_BUDGET' in os.environ}))
 '''
-            env = dict(os.environ, DCI_DOCUMENT_TOKEN_BUDGET='64000')
+            env = dict(os.environ)
             with patch.object(runner, 'command_for', side_effect=lambda job, *_args, **_kw: [
                     runner.sys.executable, '-c', script, tmp, job['task_id'] + '-' + job['tier']]):
                 runner.run_data_preflight(jobs, args, env=env)
@@ -55,7 +57,7 @@ print(json.dumps({'start': started, 'end': time.monotonic(),
             for job in jobs:
                 row = json.loads((root / 'logs' / (job['task_id'] + '-' + job['tier'] + '.log')).read_text())
                 self.assertEqual(row['profile'], 'document-pool-v2-' + job['tier'])
-                self.assertEqual(row['budget'], '64000')
+                self.assertFalse(row['has_budget_env'])
                 events.extend([(row['start'], 1), (row['end'], -1)])
             active = peak = 0
             for _, change in sorted(events):
@@ -167,9 +169,9 @@ print(json.dumps({'start': started, 'end': time.monotonic(),
                 runner.main(['--suite', '/tmp/fixture', '--execute', '--output', '/tmp/fixture-output'])
             spawn.assert_not_called()
 
-    def test_nonfinite_spending_limit_rejected(self):
-        with self.assertRaisesRegex(ValueError, 'finite'):
-            runner.main(['--suite', '/tmp/fixture', '--budget-cny', 'nan'])
+    def test_legacy_spending_limit_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'removed'):
+            runner.main(['--suite', '/tmp/fixture', '--budget-cny', '100'])
 
     def test_source_fingerprint_resolves_runner_path(self):
         original = runner.__file__
@@ -179,181 +181,81 @@ print(json.dumps({'start': started, 'end': time.monotonic(),
         finally:
             runner.__file__ = original
 
-    def test_formal_calibration_cost_rejects_unavailable_evidence(self):
-        with self.assertRaisesRegex(ValueError, 'unavailable'):
-            runner._report_accounted_cost(
-                {'cost_cny': None, 'spending_guard': {}}, label='32000'
-            )
+    def test_cost_report_keeps_missing_usage_unknown(self):
+        price = runner.PriceQuote(
+            model_key='fixture', as_of='today', source='test',
+            input_per_million=1, output_per_million=1,
+            cache_read_per_million=1, cache_write_per_million=1,
+        )
+        report = runner._cost_report(price, [{'usage': {'available': False}}])
+        self.assertEqual(report['availability'], 'incomplete')
+        self.assertIsNone(report['cost_cny'])
+        self.assertEqual(report['available_samples'], 0)
 
-    def test_formal_api_prior_cost_exhausting_budget_is_rejected(self):
-        from dci_bench.results.benchmark_v2 import fingerprint
-
+    def test_api_execution_keeps_missing_usage_as_incomplete_cost(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            reports = {}
-            for budget in (32000, 64000, 96000):
-                report = {
-                    'split': 'dev', 'completed': 400, 'valid': 400,
-                    'complete_scope': True, 'token_budget': budget,
-                    'selection_sha256': 'selection', 'backend_sha256': 'backend',
-                    'concurrency': 4, 'source_fingerprint': 'source',
-                    'cost_cny': 100.0, 'spending_guard': {'accounted_or_reserved_cny': 100.0},
-                }
-                path = root / f'{budget}.json'
-                path.write_text(json.dumps(report), encoding='utf-8')
-                reports[budget] = path
-            decision = {
-                'selected_budget': 64000,
-                'candidates': [],
-                'reports': {
-                    str(budget): {'path': str(path.resolve()), 'sha256': runner.sha256_file(path)}
-                    for budget, path in reports.items()
-                },
-            }
-            decision['sha256'] = fingerprint(decision)
-            decision_path = root / 'selection.json'
-            decision_path.write_text(json.dumps(decision), encoding='utf-8')
+            output = root / 'output'
+            backend_path = root / 'backend.json'
+            backend_path.write_text('{}')
             prices = root / 'prices.json'
             prices.write_text(json.dumps({
-                'currency': 'CNY', 'model_key': 'fixture', 'as_of': 'today', 'source': 'fixture',
+                'currency': 'CNY', 'model_key': 'fixture', 'as_of': 'today', 'source': 'test',
                 'input_per_million': 1, 'output_per_million': 1,
                 'cache_read_per_million': 1, 'cache_write_per_million': 1,
-            }), encoding='utf-8')
-            backend_path = root / 'backend.json'
-            backend_path.write_text('{}', encoding='utf-8')
+            }))
+            policy = runner.canonical_execution_policy()
             plan = {
-                'mode': 'api', 'model_key': 'fixture', 'split': 'test', 'execution_count': 1,
-                'selection_sha256': 'selection', 'backend_sha256': 'backend', 'concurrency': 4,
-                'token_budget': 64000, 'source_fingerprint': 'source', 'jobs': [],
-                'expected_tasks': [], 'complete_scope': True,
-            }
-            with patch.object(runner, 'build_plan', return_value=plan), \
-                    patch.object(runner, 'validate_complete_report'), \
-                    patch.object(runner, 'select_budget', return_value={'selected_budget': 64000, 'candidates': []}), \
-                    patch.object(runner, 'cost_gate', return_value={
-                        'passed': True, 'failures': [], 'projections': {'formal_cost_cny': 700.0}
-                    }), \
-                    patch('dci_bench.backends.manifest.load_backend_manifest', return_value={
-                        'backend': {'context_length': 65536, 'kind': 'remote_api'}, 'model': {'model_key': 'fixture'}
-                    }):
-                with self.assertRaisesRegex(ValueError, 'prior cost'):
-                    runner.main([
-                        '--suite', str(root), '--split', 'test', '--execute',
-                        '--backend-manifest', str(backend_path), '--prices', str(prices),
-                        '--calibration', str(reports[64000]), '--budget-selection', str(decision_path),
-                        '--prior-cost-cny', '100', '--budget-cny', '1000',
-                        '--output', str(root / 'output'),
-                    ])
-
-    def test_formal_api_first_attempt_reservation_uses_eighty_percent_ceiling(self):
-        from dci_bench.results.benchmark_v2 import fingerprint
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            reports = {}
-            for budget in (32000, 64000, 96000):
-                report = {
-                    'split': 'dev', 'completed': 400, 'valid': 400,
-                    'complete_scope': True, 'token_budget': budget,
-                    'selection_sha256': 'selection', 'backend_sha256': 'backend',
-                    'concurrency': 4, 'source_fingerprint': 'source',
-                    'cost_cny': 0.0, 'spending_guard': {'accounted_or_reserved_cny': 0.0},
-                }
-                path = root / f'{budget}.json'
-                path.write_text(json.dumps(report), encoding='utf-8')
-                reports[budget] = path
-            decision = {
-                'selected_budget': 64000,
-                'candidates': [],
-                'reports': {
-                    str(budget): {'path': str(path.resolve()), 'sha256': runner.sha256_file(path)}
-                    for budget, path in reports.items()
-                },
-            }
-            decision['sha256'] = fingerprint(decision)
-            decision_path = root / 'selection.json'
-            decision_path.write_text(json.dumps(decision), encoding='utf-8')
-            prices = root / 'prices.json'
-            prices.write_text(json.dumps({
-                'currency': 'CNY', 'model_key': 'fixture', 'as_of': 'today', 'source': 'fixture',
-                'input_per_million': 15000, 'output_per_million': 15000,
-                'cache_read_per_million': 15000, 'cache_write_per_million': 15000,
-            }), encoding='utf-8')
-            backend_path = root / 'backend.json'
-            backend_path.write_text('{}', encoding='utf-8')
-            plan = {
-                'mode': 'api', 'model_key': 'fixture', 'split': 'test', 'execution_count': 1,
-                'selection_sha256': 'selection', 'backend_sha256': 'backend', 'concurrency': 4,
-                'token_budget': 64000, 'source_fingerprint': 'source',
-                'jobs': [{'task_id': 'fixture', 'tier': 'lite', 'query_ids': ['q1'], 'groups': {}}],
-                'expected_tasks': ['fixture'], 'complete_scope': True,
-            }
-            with patch.object(runner, 'build_plan', return_value=plan), \
-                    patch.object(runner, 'validate_complete_report'), \
-                    patch.object(runner, 'select_budget', return_value={'selected_budget': 64000, 'candidates': []}), \
-                    patch.object(runner, 'cost_gate', return_value={
-                        'passed': True, 'failures': [], 'projections': {'formal_cost_cny': 0.0}
-                    }), \
-                    patch('dci_bench.backends.manifest.load_backend_manifest', return_value={
-                        'backend': {'context_length': 65536, 'kind': 'remote_api'}, 'model': {'model_key': 'fixture'}
-                    }), patch('scripts.inspect_local_runtime.prepare'), \
-                    patch.object(runner, 'source_fingerprint', return_value='source'), \
-                    patch.object(runner, 'run_child') as child:
-                with self.assertRaisesRegex(ValueError, '80% ceiling'):
-                    runner.main([
-                        '--suite', str(root), '--split', 'test', '--execute',
-                        '--backend-manifest', str(backend_path), '--prices', str(prices),
-                        '--calibration', str(reports[64000]), '--budget-selection', str(decision_path),
-                        '--prior-cost-cny', '0', '--output', str(root / 'output'),
-                    ])
-                child.assert_not_called()
-
-    def test_formal_budget_selection_requires_all_three_report_references(self):
-        from dci_bench.results.benchmark_v2 import fingerprint
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            calibration = root / 'calibration.json'
-            calibration.write_text(json.dumps({
-                'split': 'dev', 'completed': 400, 'valid': 400,
-                'complete_scope': True, 'token_budget': 64000,
+                'mode': 'api', 'model_key': 'fixture', 'jobs': [
+                    {'task_id': 'scientific_en', 'tier': 'lite', 'query_ids': ['q1']}
+                ],
+                'execution_count': 1, 'expected_tasks': ['scientific_en'],
+                'selected_tasks': ['scientific_en'], 'excluded_tasks': ['scientific_zh'], 'blocked_tasks': [],
+                'source_fingerprint': 'fixture-source', 'split': 'smoke',
                 'selection_sha256': 'selection', 'backend_sha256': 'backend',
-                'concurrency': 4, 'source_fingerprint': 'source',
-                'cost_cny': 100.0,
-            }), encoding='utf-8')
-            decision = {'selected_budget': 64000, 'candidates': [], 'reports': {}}
-            decision['sha256'] = fingerprint(decision)
-            decision_path = root / 'selection.json'
-            decision_path.write_text(json.dumps(decision), encoding='utf-8')
-            prices = root / 'prices.json'
-            prices.write_text(json.dumps({
-                'currency': 'CNY', 'model_key': 'fixture', 'as_of': 'today', 'source': 'fixture',
-                'input_per_million': 1, 'output_per_million': 1,
-                'cache_read_per_million': 1, 'cache_write_per_million': 1,
-            }), encoding='utf-8')
-            backend_path = root / 'backend.json'
-            backend_path.write_text('{}', encoding='utf-8')
-            plan = {
-                'mode': 'api', 'model_key': 'fixture', 'split': 'test', 'execution_count': 1,
-                'selection_sha256': 'selection', 'backend_sha256': 'backend', 'concurrency': 4,
-                'token_budget': 64000, 'source_fingerprint': 'source', 'jobs': [],
-                'expected_tasks': [], 'complete_scope': True,
+                'concurrency': 4, 'execution_policy': policy,
+                'benchmark_contract_version': runner.UNBUDGETED_CONTRACT_VERSION,
+                'complete_scope': False,
             }
-            with patch.object(runner, 'build_plan', return_value=plan), \
-                    patch.object(runner, 'validate_complete_report'), \
-                    patch('dci_bench.backends.manifest.load_backend_manifest', return_value={
-                        'backend': {'context_length': 65536, 'kind': 'remote_api'}, 'model': {'model_key': 'fixture'}
-                    }):
-                with self.assertRaisesRegex(ValueError, 'all three'):
-                    runner.main([
-                        '--suite', str(root), '--split', 'test', '--execute',
-                        '--backend-manifest', str(backend_path), '--prices', str(prices),
-                        '--calibration', str(calibration), '--budget-selection', str(decision_path),
-                        '--prior-cost-cny', '0', '--output', str(root / 'output'),
-                    ])
+            sample = {
+                'task_id': 'scientific_en', 'query_id': 'q1', 'tier': 'lite',
+                'group_id': 'scientific_en:q1', 'valid': True,
+                'metrics': {'recall_at_10': 1, 'ndcg_at_10': 1},
+                'wall_seconds': 1, 'usage': {'available': False},
+            }
+            run = output / 'evaluation/fixture/scientific_en/runs/smoke-lite'
+
+            def execute(*_args, **_kwargs):
+                run.mkdir(parents=True)
+                (run / '_COMPLETE').write_text('{}')
+                return 0
+
+            backend = {'backend': {'context_length': 32768, 'kind': 'remote_api'},
+                       'model': {'model_key': 'fixture'}}
+            # Load the runner before patching its dependency so module imports
+            # cannot retain this test's mocked manifest loader.
+            runner._phase4_runner_module()
+            with patch.object(runner, 'build_plan', return_value=deepcopy(plan)), \
+                    patch('dci_bench.backends.manifest.load_backend_manifest', return_value=backend), \
+                    patch.object(runner, 'source_fingerprint', return_value='fixture-source'), \
+                    patch('scripts.inspect_local_runtime.prepare'), \
+                    patch('shutil.which', return_value=None), \
+                    patch.object(runner, 'command_for', return_value=['fixture']), \
+                    patch.object(runner, 'run_child', side_effect=execute), \
+                    patch.object(runner, 'completed_samples', return_value=[sample]), \
+                    patch.object(runner, 'execution_hardware', return_value={}):
+                self.assertEqual(runner.main([
+                    '--suite', str(root), '--split', 'smoke', '--execute',
+                    '--backend-manifest', str(backend_path), '--prices', str(prices),
+                    '--output', str(output),
+                ]), 0)
+            summary = json.loads((output / 'summary.json').read_text())
+            self.assertEqual(summary['cost_reporting']['availability'], 'incomplete')
+            self.assertIsNone(summary['cost_reporting']['accounted_cost_cny'])
+            self.assertIsNone(summary['cost_cny'])
 
     def test_completed_batch_rejects_forged_task_identity(self):
-        from test_phase4_runner import Phase4RunnerTest
+        from tests.test_phase4_runner import Phase4RunnerTest
         from dci_bench.results.phase4_runner import execute_phase4
         from dci_bench.results.protocol import sha256_json
 
@@ -392,20 +294,24 @@ print(json.dumps({'start': started, 'end': time.monotonic(),
             with self.assertRaisesRegex(ValueError, 'hash mismatch'):
                 runner.completed_samples(root, {'query_ids': ['q1']})
 
-    def test_resume_cannot_change_configuration(self):
+    def test_resume_rejects_legacy_launch_without_rewriting_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / 'run'
             output.mkdir()
-            (output / 'launch.json').write_text('{}')
+            (output / 'launch.json').write_text(json.dumps({'token_budget': 64000, 'budget_policy': {}}))
             with patch.object(runner, 'build_plan', return_value={'mode': 'local'}), \
                     patch.object(runner.subprocess, 'Popen') as spawn:
-                with self.assertRaisesRegex(ValueError, 'fingerprint'):
+                with self.assertRaisesRegex(ValueError, 'legacy budgeted'):
                     runner.main(['--suite', '/tmp/fixture', '--preflight-only', '--resume', '--output', str(output)])
                 spawn.assert_not_called()
 
     def test_unclean_session_elapsed_time_is_not_reset_on_resume(self):
+        policy = runner.canonical_execution_policy()
         with tempfile.TemporaryDirectory() as tmp, patch.object(
-                runner, 'build_plan', side_effect=lambda *args, **kwargs: {'mode': 'local', 'jobs': []}):
+                runner, 'build_plan', side_effect=lambda *args, **kwargs: {
+                    'mode': 'local', 'jobs': [], 'execution_policy': policy,
+                    'benchmark_contract_version': runner.UNBUDGETED_CONTRACT_VERSION,
+                }):
             output = Path(tmp) / 'run'
             args = ['--suite', '/tmp/fixture', '--preflight-only', '--output', str(output)]
             self.assertEqual(runner.main(args), 0)
@@ -418,18 +324,41 @@ print(json.dumps({'start': started, 'end': time.monotonic(),
             self.assertNotIn('active_session_started_at', ledger)
 
     def test_reader_accepts_the_actual_phase4_canonical_publication(self):
-        from test_phase4_runner import Phase4RunnerTest
+        from tests.test_phase4_runner import Phase4RunnerTest
         from dci_bench.results.phase4_runner import execute_phase4
+        from dci_bench.results.protocol import sha256_json
         fixture = Phase4RunnerTest()
         with tempfile.TemporaryDirectory() as tmp:
             args = fixture._fixture(Path(tmp))
             execution = execute_phase4(args, selected_query_ids=['Q1'],
                 inspect_eval_fn=fixture._fake_eval(), task_factory=fixture._task_factory)
-            samples = runner.completed_samples(execution.run_dir, {
-                'query_ids': ['Q1'], 'task_id': args.task, 'tier': 'lite', 'groups': {'Q1': 'g1'}})
+            task_result_path = execution.run_dir / 'task-result.json'
+            task_result = json.loads(task_result_path.read_text())
+            sample_entry = task_result['samples'][0]
+            sample_path = execution.run_dir / sample_entry['result']['path']
+            sample = json.loads(sample_path.read_text())
+            sample['trajectory_tokens'] = 1234
+            sample['trajectory_token_method'] = 'final_request_input_plus_output'
+            sample_path.write_text(json.dumps(sample))
+            sample_entry['result']['sha256'] = sha256_json(sample)
+            task_result_path.write_text(json.dumps(task_result))
+            marker_path = execution.run_dir / '_COMPLETE'
+            marker = json.loads(marker_path.read_text())
+            marker['task_result_sha256'] = sha256_json(task_result)
+            marker_path.write_text(json.dumps(marker))
+            seal_path = sample_path.parent / '_COMPLETE'
+            if seal_path.is_file():
+                seal = json.loads(seal_path.read_text())
+                seal['result_sha256'] = sha256_json(sample)
+                seal_path.write_text(json.dumps(seal))
+            with patch.object(runner, 'validate_sample_result'):
+                samples = runner.completed_samples(execution.run_dir, {
+                    'query_ids': ['Q1'], 'task_id': args.task, 'tier': 'lite', 'groups': {'Q1': 'g1'}})
             self.assertEqual(len(samples), 1)
             self.assertTrue(samples[0]['valid'])
             self.assertEqual(samples[0]['usage']['total_tokens'], 15)
+            self.assertEqual(samples[0]['trajectory_tokens'], 1234)
+            self.assertEqual(samples[0]['trajectory_token_method'], 'final_request_input_plus_output')
             with self.assertRaisesRegex(ValueError, 'agent_runtime'):
                 runner.completed_samples(execution.run_dir, {
                     'query_ids': ['Q1'], 'task_id': args.task, 'tier': 'lite', 'groups': {'Q1': 'g1'},
@@ -441,7 +370,7 @@ print(json.dumps({'start': started, 'end': time.monotonic(),
                 })
 
     def test_host_reader_rejects_frozen_manifest_and_result(self):
-        from test_phase4_runner import Phase4RunnerTest
+        from tests.test_phase4_runner import Phase4RunnerTest
         from dci_bench.results.phase4_runner import execute_phase4
         from dci_bench.results.protocol import compute_run_fingerprint, sha256_json
 
@@ -488,7 +417,7 @@ print(json.dumps({'start': started, 'end': time.monotonic(),
                 )
 
     def test_frozen_reader_requires_final_and_trace_artifacts(self):
-        from test_phase4_runner import Phase4RunnerTest
+        from tests.test_phase4_runner import Phase4RunnerTest
         from dci_bench.results.phase4_runner import execute_phase4
         from dci_bench.results.protocol import compute_run_fingerprint, sha256_json
 

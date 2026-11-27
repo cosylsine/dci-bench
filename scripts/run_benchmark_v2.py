@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Plan, CPU-preflight, or execute a frozen Lite/Full suite against one running service.
 
-Default is a non-inference plan. --execute starts batches; test execution requires
-a complete suite and calibrated selection, or an explicit local fixed-budget choice.
+Default is a non-inference plan. ``--execute`` starts batches under the canonical
+unbudgeted document execution policy.  A model context window remains a backend
+constraint; it is not a cumulative trajectory-token budget.
 """
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 import json
 import math
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -24,15 +27,13 @@ sys.path.insert(0, str(ROOT))
 from dci_bench.results.benchmark_v2 import (
     TIERS,
     PriceQuote,
-    cost_gate,
     fingerprint,
-    select_budget,
     summarize,
-    validate_complete_report,
 )
 from dci_bench.results.protocol import (
     sha256_file,
     sha256_json,
+    sample_directory_name,
     validate_run_manifest,
     validate_sample_result,
     validate_task_result,
@@ -40,10 +41,82 @@ from dci_bench.results.protocol import (
     write_json_atomic,
 )
 from dci_bench.results.hardware import execution_hardware
-from dci_bench.results.phase4_runner import runtime_identity_payload, verify_runtime_config
+from dci_bench.evaluation import get_tasks
 
 if TYPE_CHECKING:
     from dci_bench.runtime import VerifiedRuntime
+
+
+UNBUDGETED_CONTRACT_VERSION = "dci-document-pool-v3-unbudgeted"
+
+
+def _ensure_document_pool_profile() -> None:
+    """Select the document-pool profile before importing the Inspect runner."""
+
+    os.environ.setdefault('DCI_PROTOCOL_PROFILE', 'document-pool-v2-lite')
+
+
+def _phase4_runner_module():
+    previous_profile = os.environ.get('DCI_PROTOCOL_PROFILE')
+    _ensure_document_pool_profile()
+    try:
+        from dci_bench.results import phase4_runner
+    finally:
+        if previous_profile is None:
+            os.environ.pop('DCI_PROTOCOL_PROFILE', None)
+    return phase4_runner
+
+
+def runtime_identity_payload(agent_runtime):
+    return _phase4_runner_module().runtime_identity_payload(agent_runtime)
+
+
+def verify_runtime_config(config_path):
+    return _phase4_runner_module().verify_runtime_config(config_path)
+
+
+def canonical_execution_policy() -> dict:
+    """Read and validate the policy from the canonical document-pool metadata."""
+
+    if os.environ.get("DCI_DOCUMENT_TOKEN_BUDGET") is not None:
+        raise ValueError("DCI_DOCUMENT_TOKEN_BUDGET was removed for unbudgeted document evaluation")
+    from dci_bench.protocol.document_pools import get_tier
+
+    policy = get_tier("lite").get("execution_policy")
+    if not isinstance(policy, dict) or policy.get("mode") != "unbudgeted":
+        raise ValueError("canonical document-pool tier has no unbudgeted execution_policy")
+    max_trajectory_tokens = policy.get("max_trajectory_tokens")
+    sample_timeout_seconds = policy.get("sample_timeout_seconds")
+    if (isinstance(max_trajectory_tokens, bool) or not isinstance(max_trajectory_tokens, int)
+            or max_trajectory_tokens <= 0):
+        raise ValueError("execution_policy.max_trajectory_tokens must be a positive integer")
+    if (isinstance(sample_timeout_seconds, bool) or not isinstance(sample_timeout_seconds, int)
+            or sample_timeout_seconds <= 0):
+        raise ValueError("execution_policy.sample_timeout_seconds must be a positive integer")
+    return json.loads(json.dumps(policy, ensure_ascii=False, sort_keys=True))
+
+
+def _cost_report(price: PriceQuote, samples: list[dict]) -> dict:
+    """Report actual usage cost without turning missing provider usage into zero."""
+
+    entries = [price.cost(sample.get('usage', {})) for sample in samples]
+    known = [entry['cost_cny'] for entry in entries if entry.get('cost_cny') is not None]
+    complete = bool(entries) and len(known) == len(entries)
+    return {
+        'availability': 'complete' if complete else 'incomplete',
+        'sample_count': len(entries),
+        'available_samples': len(known),
+        'cost_cny': sum(known) if complete else None,
+        'basis': sorted({entry.get('basis', 'unknown') for entry in entries}),
+    }
+
+
+def _record_cost_report(ledger: dict, batch: str, report: dict) -> None:
+    attempts = [attempt for attempt in ledger.get('attempts', [])
+                if isinstance(attempt, dict) and attempt.get('batch') == batch]
+    if attempts:
+        attempts[-1]['cost_reporting'] = report
+        attempts[-1].pop('accounted_cost_cny', None)
 
 
 def source_fingerprint() -> str:
@@ -64,27 +137,45 @@ def _runtime_record(agent_runtime: VerifiedRuntime | Mapping | None) -> dict | N
     return runtime_identity_payload(agent_runtime)
 
 
-def build_plan(suite: Path, *, split: str, concurrency: int, token_budget: int,
+def build_plan(suite: Path, *, split: str, concurrency: int,
                backend_path: Path | None, allow_partial: bool = False,
-               agent_runtime: VerifiedRuntime | Mapping | None = None) -> dict:
+               agent_runtime: VerifiedRuntime | Mapping | None = None,
+               execution_policy: Mapping | None = None,
+               token_budget: int | None = None,
+               tasks: str | Sequence[str] | None = None,
+               model_key: str | None = None) -> dict:
     from dci_bench.data.benchmark_v2 import audit_benchmark_v2
-    audit_benchmark_v2(suite)
+    selected_tasks = get_tasks(tasks)
+    if model_key is not None and not re.fullmatch(r'[A-Za-z0-9._-]+', model_key):
+        raise ValueError('model key must contain only letters, digits, dots, underscores or hyphens')
+    if tasks is None:
+        audit_benchmark_v2(suite)
+    else:
+        audit_benchmark_v2(suite, task_ids=selected_tasks)
     selection = json.loads((suite / 'benchmark-manifest.json').read_text())
     if split not in ('smoke', 'dev', 'test') or concurrency not in (4, 8, 16):
         raise ValueError('split must be smoke/dev/test and concurrency must be 4/8/16')
-    if token_budget not in (32000, 64000, 96000):
-        raise ValueError('token budget must be 32000/64000/96000')
-    if split == 'test' and not selection['ready_for_formal']:
+    if token_budget is not None:
+        raise ValueError('--token-budget was removed for unbudgeted document evaluation')
+    policy = canonical_execution_policy() if execution_policy is None else dict(execution_policy)
+    if policy != canonical_execution_policy():
+        raise ValueError('execution_policy differs from the canonical document-pool policy')
+    if split == 'test' and tasks is None and not selection['ready_for_formal']:
         raise ValueError('formal evaluation requires all 20 tasks ready; missing cells cannot be skipped')
-    blocked = [task for task, row in selection['tasks'].items() if row['status'] != 'ready']
+    blocked = [task for task in selected_tasks if selection['tasks'][task]['status'] != 'ready']
+    if split == 'test' and blocked:
+        raise ValueError('test evaluation requires every selected task ready: ' + ', '.join(blocked))
     if blocked and not allow_partial:
         raise ValueError('incomplete suite; only smoke/dev can use --allow-partial: ' + ', '.join(blocked))
     runtime_record = _runtime_record(agent_runtime)
     jobs = []
     backend = json.loads(backend_path.read_text()) if backend_path else None
-    expected_model_key = backend['model']['model_key'] if backend else None
+    expected_model_key = backend['model']['model_key'] if backend else model_key
+    if model_key is not None and expected_model_key != model_key:
+        raise ValueError('--model differs from backend manifest model_key')
     expected_backend_sha256 = sha256_file(backend_path) if backend_path else None
-    for task_id, row in sorted(selection['tasks'].items()):
+    for task_id in selected_tasks:
+        row = selection['tasks'][task_id]
         if row['status'] != 'ready':
             continue
         ids = row['query_ids'][split]
@@ -110,7 +201,8 @@ def build_plan(suite: Path, *, split: str, concurrency: int, token_budget: int,
                          'suite': str(pool), 'query_ids': ids,
                          'groups': {qid: row['query_groups'][qid] for qid in ids},
                          'expected_profile': expected_profile,
-                         'expected_budget': token_budget,
+                         'expected_execution_policy': policy,
+                         'expected_contract_version': UNBUDGETED_CONTRACT_VERSION,
                          'expected_model_key': expected_model_key,
                          'expected_backend_sha256': expected_backend_sha256,
                          'source_manifest_sha256': source_manifest_sha256,
@@ -120,14 +212,18 @@ def build_plan(suite: Path, *, split: str, concurrency: int, token_budget: int,
             jobs.append(job)
     if not jobs:
         raise ValueError('no runnable tasks')
+    excluded_tasks = sorted(set(selection['tasks']).difference(selected_tasks))
     plan = {'schema_version': 'dci-benchmark-v2-launch', 'split': split, 'concurrency': concurrency,
-            'token_budget': token_budget, 'selection_sha256': sha256_file(suite / 'benchmark-manifest.json'),
+            'benchmark_contract_version': UNBUDGETED_CONTRACT_VERSION,
+            'execution_policy': policy,
+            'selection_sha256': sha256_file(suite / 'benchmark-manifest.json'),
             'source_fingerprint': source_fingerprint(), 'backend_sha256': expected_backend_sha256,
             'model_key': expected_model_key,
             'mode': 'api' if backend and backend['backend']['kind'] == 'remote_api' else 'local',
-            'jobs': jobs, 'blocked_tasks': blocked, 'complete_scope': not blocked,
+            'jobs': jobs, 'blocked_tasks': blocked, 'complete_scope': not blocked and not excluded_tasks,
             'execution_count': sum(len(job['query_ids']) for job in jobs),
-            'expected_tasks': sorted(selection['tasks'])}
+            'expected_tasks': selected_tasks,
+            'selected_tasks': selected_tasks, 'excluded_tasks': excluded_tasks}
     if runtime_record is not None:
         plan['agent_runtime'] = runtime_record
     return plan
@@ -212,11 +308,22 @@ def completed_samples(
     if is_v2:
         if contract.get('protocol_profile') != expected_profile:
             raise ValueError('completed batch protocol profile mismatch')
-        if contract.get('benchmark_contract_version') != 'dci-document-pool-v2':
-            raise ValueError('completed batch benchmark contract mismatch')
-        expected_budget = job.get('expected_budget')
-        if expected_budget is not None and manifest.get('budgets', {}).get('max_total_model_tokens') != expected_budget:
-            raise ValueError('completed batch token budget mismatch')
+        expected_policy = job.get('expected_execution_policy')
+        expected_version = job.get('expected_contract_version')
+        if expected_policy is not None:
+            if contract.get('benchmark_contract_version') != (expected_version or UNBUDGETED_CONTRACT_VERSION):
+                raise ValueError('completed batch benchmark contract mismatch')
+            actual_policy = manifest.get('execution_policy')
+            if actual_policy is None:
+                actual_policy = contract.get('execution_policy')
+            if actual_policy != expected_policy:
+                raise ValueError('completed batch execution policy mismatch')
+        else:
+            if contract.get('benchmark_contract_version') != 'dci-document-pool-v2':
+                raise ValueError('completed batch benchmark contract mismatch')
+            expected_budget = job.get('expected_budget')
+            if expected_budget is not None and manifest.get('budgets', {}).get('max_total_model_tokens') != expected_budget:
+                raise ValueError('completed batch token budget mismatch')
     expected_model = job.get('expected_model_key')
     if expected_model is not None:
         if manifest.get('model_key') != expected_model or manifest.get('model', {}).get('model_key') != expected_model:
@@ -333,6 +440,9 @@ def completed_samples(
             'stage_timing': stage_timing,
             'result_path': str(run / entry['result']['path']),
         }
+        for field in ('trajectory_tokens', 'trajectory_token_method'):
+            if field in sample:
+                normalized_sample[field] = sample[field]
         if expected_runtime is not None:
             normalized_sample['agent_runtime'] = expected_runtime
         samples.append(normalized_sample)
@@ -352,11 +462,48 @@ def terminate_child(child: subprocess.Popen) -> None:
             child.wait()
 
 
-def run_child(command: list[str], *, env: dict, log: Path, timeout: float | None) -> int:
+def partial_batch_progress(run: Path, query_ids: Sequence[str]) -> dict:
+    """Read published query results for telemetry while a batch is running.
+
+    Unsealed files are still being written and must not count as completed.
+    The normal completed-batch reader performs the final integrity validation.
+    """
+    completed = valid = 0
+    failures = Counter()
+    last_completed_at = None
+    for query_id in query_ids:
+        directory = run / sample_directory_name(query_id)
+        marker = directory / '_COMPLETE'
+        if not marker.is_file():
+            continue
+        result = json.loads((directory / 'result.json').read_text())
+        completed += 1
+        valid += result['valid_output']
+        if not result['valid_output']:
+            failures[result['status']] += 1
+        ended = marker.stat().st_mtime
+        last_completed_at = ended if last_completed_at is None else max(last_completed_at, ended)
+    return {'batch_completed': completed, 'batch_planned': len(query_ids),
+            'batch_valid': valid, 'batch_invalid': completed - valid,
+            'failures': dict(failures), 'last_completed_at': last_completed_at}
+
+
+def run_child(command: list[str], *, env: dict, log: Path, timeout: float | None,
+              progress: Callable[[], dict] | None = None, progress_interval: float = 30) -> int:
     with log.open('w') as handle:
         child = subprocess.Popen(command, env=env, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            return child.wait(timeout=timeout)
+            started = time.monotonic()
+            next_progress = started
+            while child.poll() is None:
+                now = time.monotonic()
+                if progress is not None and now >= next_progress:
+                    print(json.dumps(progress()), flush=True)
+                    next_progress = now + progress_interval
+                if timeout is not None and now - started >= timeout:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                time.sleep(0.25)
+            return child.returncode
         finally:
             terminate_child(child)
 
@@ -400,78 +547,36 @@ def run_data_preflight(jobs: list[dict], args: argparse.Namespace, *, env: dict,
             terminate_child(child)
 
 
-def _report_accounted_cost(report: dict, *, label: str) -> float:
-    measured = report.get('cost_cny')
-    spending_guard = report.get('spending_guard', {})
-    if spending_guard is None:
-        spending_guard = {}
-    if not isinstance(spending_guard, dict):
-        raise ValueError(f'{label} calibration spending guard is invalid')
-    guard = spending_guard.get('accounted_or_reserved_cny')
-    for value in (measured, guard):
-        if value is not None and (type(value) not in (int, float) or not math.isfinite(value) or value < 0):
-            raise ValueError(f'{label} calibration cost is invalid')
-    values = [value for value in (measured, guard) if type(value) in (int, float)
-              and math.isfinite(value) and value >= 0]
-    if not values:
-        raise ValueError(f'{label} calibration cost is unavailable')
-    return max(values)
-
-
-def _reservation_totals(ledger: dict) -> tuple[float, float]:
-    """Return all reservations and known first-attempt reservations.
-
-    Unknown reservation keys are deliberately included in the all-attempt total
-    but cannot be attributed to a first attempt.  Existing ledgers therefore
-    remain conservative across a resume without silently rewriting history.
-    """
-    reservations = ledger.get('reservations', {})
-    if not isinstance(reservations, dict):
-        raise ValueError('ledger reservations must be an object')
-    all_reserved = 0.0
-    for value in reservations.values():
-        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-            raise ValueError('ledger reservations must be finite and nonnegative')
-        all_reserved += value
-    first_reserved = 0.0
-    seen_batches = set()
-    for attempt in ledger.get('attempts', []):
-        if not isinstance(attempt, dict):
-            raise ValueError('ledger attempts must contain objects')
-        batch = attempt.get('batch')
-        if not isinstance(batch, str) or not batch:
-            continue
-        if batch in seen_batches:
-            continue
-        seen_batches.add(batch)
-        key = attempt.get('reservation_key', f"{batch}:{attempt.get('attempt')}")
-        value = reservations.get(key, attempt.get('reserved_cny', 0))
-        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-            raise ValueError('ledger first-attempt reservation is invalid')
-        first_reserved += value
-    return all_reserved, first_reserved
-
-
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--suite', required=True, type=Path)
-    parser.add_argument('--split', choices=['smoke', 'dev', 'test'], default='smoke')
+    parser.add_argument('--suite', type=Path)
+    parser.add_argument('--model', '--model-key', dest='model_key',
+                        help='model audit key; must match --backend-manifest when supplied')
+    parser.add_argument('--tasks', '--task', nargs='+', action='extend',
+                        help='task IDs separated by spaces or commas; repeatable; default: all tasks')
+    parser.add_argument('--list-tasks', action='store_true', help='list task IDs without loading data or a model')
+    split = parser.add_mutually_exclusive_group()
+    split.add_argument('--split', choices=['smoke', 'dev', 'test'], default='smoke')
+    split.add_argument('--full', dest='split', action='store_const', const='test',
+                       help='alias for --split test; compatible with --tasks')
     parser.add_argument('--concurrency', type=int, choices=[4, 8, 16], default=4)
     parser.add_argument('--preflight-concurrency', type=int, choices=[1, 2, 4, 8, 16], default=4,
                         help='parallel CPU data checks (default: 4); independent of model concurrency')
-    parser.add_argument('--token-budget', type=int, choices=[32000, 64000, 96000], default=64000)
+    # Keep a parseable legacy flag so callers receive an actionable error rather
+    # than argparse's generic "unrecognized argument" message.  It must never
+    # enter a new plan or resume path.
+    parser.add_argument('--token-budget', dest='legacy_token_budget')
     parser.add_argument('--backend-manifest', type=Path)
     parser.add_argument('--runtime-config', type=Path,
                         help='verified Frozen RootFS runtime configuration')
     parser.add_argument('--calibration', type=Path)
     parser.add_argument('--budget-selection', type=Path)
-    parser.add_argument('--fixed-budget-reason',
-                        help='explicit local test budget choice; skips development selection and projection')
+    parser.add_argument('--fixed-budget-reason')
     parser.add_argument('--prices', type=Path)
-    parser.add_argument('--budget-cny', type=float, default=1000)
+    parser.add_argument('--budget-cny', type=float,
+                        help='removed legacy execution budget option')
     parser.add_argument('--wall-time-limit-hours', type=float,
                         help='optional operational run limit; default: no wall-time limit')
-    parser.add_argument('--prior-cost-cny', type=float)
     parser.add_argument('--allow-partial', action='store_true')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--resume', action='store_true')
@@ -480,19 +585,20 @@ def main(argv=None) -> int:
     action.add_argument('--preflight-only', action='store_true')
     action.add_argument('--execute', action='store_true')
     args = parser.parse_args(argv)
-    if args.fixed_budget_reason is not None:
-        if not args.fixed_budget_reason.strip() or args.split != 'test':
-            raise ValueError('--fixed-budget-reason requires a nonempty reason and --split test')
-        if args.calibration is not None or args.budget_selection is not None:
-            raise ValueError('fixed budget cannot be combined with calibrated selection')
+    if args.list_tasks:
+        print(json.dumps(get_tasks(args.tasks), ensure_ascii=False, indent=2))
+        return 0
+    if args.suite is None:
+        parser.error('--suite is required unless --list-tasks is used')
+    if args.legacy_token_budget is not None:
+        raise ValueError('--token-budget was removed for unbudgeted document evaluation')
+    if args.fixed_budget_reason is not None or args.calibration is not None or args.budget_selection is not None:
+        raise ValueError('calibration and fixed token-budget options were removed for unbudgeted document evaluation')
+    if args.budget_cny is not None:
+        raise ValueError('--budget-cny was removed; unbudgeted evaluation has no execution spending guard')
     if args.wall_time_limit_hours is not None and (
             not math.isfinite(args.wall_time_limit_hours) or args.wall_time_limit_hours <= 0):
         raise ValueError('--wall-time-limit-hours must be finite and positive')
-    if not math.isfinite(args.budget_cny) or args.budget_cny <= 0:
-        raise ValueError('--budget-cny must be finite and positive')
-    if args.prior_cost_cny is not None and (
-            not math.isfinite(args.prior_cost_cny) or args.prior_cost_cny < 0):
-        raise ValueError('--prior-cost-cny must be finite and nonnegative')
     args.suite = args.suite.resolve()
     if args.backend_manifest:
         args.backend_manifest = args.backend_manifest.resolve()
@@ -500,33 +606,35 @@ def main(argv=None) -> int:
         args.runtime_config = args.runtime_config.resolve()
     if args.output:
         args.output = args.output.resolve()
-    verified_runtime = verify_runtime_config(args.runtime_config)
+    profile_was_set = 'DCI_PROTOCOL_PROFILE' in os.environ
+    _ensure_document_pool_profile()
+    try:
+        verified_runtime = verify_runtime_config(args.runtime_config)
+    finally:
+        if not profile_was_set:
+            os.environ.pop('DCI_PROTOCOL_PROFILE', None)
     runtime_identity = runtime_identity_payload(verified_runtime)
     plan_kwargs = {
         'split': args.split,
         'concurrency': args.concurrency,
-        'token_budget': args.token_budget,
         'backend_path': args.backend_manifest,
         'allow_partial': args.allow_partial,
     }
     if runtime_identity is not None:
         plan_kwargs['agent_runtime'] = verified_runtime
+    if args.tasks is not None:
+        plan_kwargs['tasks'] = args.tasks
+    if args.model_key is not None:
+        plan_kwargs['model_key'] = args.model_key
     plan = build_plan(args.suite, **plan_kwargs)
     plan['wall_time_limit_hours'] = args.wall_time_limit_hours
-    if args.fixed_budget_reason is not None:
-        if plan['mode'] != 'local':
-            raise ValueError('fixed budget is supported only for local evaluation')
-        plan['budget_policy'] = {
-            'mode': 'user-fixed', 'token_budget': args.token_budget,
-            'reason': args.fixed_budget_reason.strip(),
-            'development_selection_applied': False,
-            'calibration_projection_applied': False,
-        }
     if not args.execute and not args.preflight_only:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         return 0
     if args.output is None:
         raise ValueError('--output required for preflight/execute')
+    if args.resume and not args.output.is_dir():
+        raise FileNotFoundError('--resume requires an existing output directory')
     if args.execute and args.backend_manifest is None:
         raise ValueError('--backend-manifest required for execute')
     price = PriceQuote.from_dict(json.loads(args.prices.read_text())) if args.prices else None
@@ -535,102 +643,13 @@ def main(argv=None) -> int:
     if args.execute:
         from dci_bench.backends.manifest import load_backend_manifest
         backend = load_backend_manifest(args.backend_manifest)
-        if backend['backend']['context_length'] != 65536:
-            raise ValueError('v2 requires a 65536-token context window')
-        max_seqs = backend['backend'].get('max_num_seqs')
+        context_length = backend['backend'].get('context_length')
+        if isinstance(context_length, bool) or not isinstance(context_length, int) or context_length <= 0:
+            raise ValueError('backend context_length must be a positive integer')
+        max_seqs = backend['backend'].get('max_num_seqs', backend['backend'].get('max_running_requests'))
         if max_seqs is not None and max_seqs < args.concurrency:
             raise ValueError('backend max_num_seqs must cover concurrency')
-    if args.split == 'test' and args.execute and args.fixed_budget_reason is None:
-        if args.calibration is None:
-            raise ValueError('formal evaluation requires --calibration')
-        calibration = json.loads(args.calibration.read_text())
-        if runtime_identity is None:
-            validate_complete_report(calibration, split='dev')
-        else:
-            validate_complete_report(
-                calibration,
-                split='dev',
-                expected_agent_runtime=runtime_identity,
-            )
-        for key in ('selection_sha256', 'backend_sha256', 'concurrency', 'token_budget', 'source_fingerprint'):
-            if calibration.get(key) != plan[key]:
-                raise ValueError('calibration does not match launch: ' + key)
-        if calibration.get('agent_runtime') != runtime_identity:
-            raise ValueError('calibration does not match launch: agent_runtime')
-        if calibration.get('split') != 'dev' or calibration.get('completed') != 400 or calibration.get('valid', 0) < 396:
-            raise ValueError('formal launch requires 400 dev executions, >=99% valid')
-        if args.budget_selection is None:
-            raise ValueError('formal evaluation requires --budget-selection from all three dev arms')
-        decision = json.loads(args.budget_selection.read_text())
-        if decision.get('selected_budget') != args.token_budget:
-            raise ValueError('token budget differs from the measured budget selection')
-        if runtime_identity is None:
-            if decision.get('agent_runtime') is not None:
-                raise ValueError('host launch cannot consume Frozen budget selection')
-        elif decision.get('agent_runtime') != runtime_identity:
-            raise ValueError('budget selection agent_runtime does not match launch')
-        if decision.get('sha256') != fingerprint({k: v for k, v in decision.items() if k != 'sha256'}):
-            raise ValueError('budget selection hash mismatch')
-        references = decision.get('reports')
-        if not isinstance(references, dict) or set(references) != {'32000', '64000', '96000'}:
-            raise ValueError('budget selection must reference all three calibration reports')
-        budget_reports = {}
-        for budget in (32000, 64000, 96000):
-            reference = references[str(budget)]
-            if not isinstance(reference, dict) or not isinstance(reference.get('path'), str):
-                raise ValueError(f'budget selection report reference is invalid: {budget}')
-            report_path = Path(reference['path']).resolve()
-            if not report_path.is_file() or reference.get('sha256') != sha256_file(report_path):
-                raise ValueError(f'budget selection report hash mismatch: {budget}')
-            budget_reports[budget] = json.loads(report_path.read_text())
-        independently_selected = (
-            select_budget(budget_reports)
-            if runtime_identity is None
-            else select_budget(budget_reports, agent_runtime=runtime_identity)
-        )
-        if independently_selected.get('agent_runtime') != runtime_identity:
-            raise ValueError('budget reports do not match launch: agent_runtime')
-        if decision.get('selected_budget') != independently_selected.get('selected_budget'):
-            raise ValueError('budget selection decision differs from independently recomputed selection')
-        if decision.get('candidates') != independently_selected.get('candidates'):
-            raise ValueError('budget selection candidates differ from independently recomputed selection')
-        selected_reference = references[str(args.token_budget)]
-        if (Path(selected_reference['path']).resolve() != args.calibration.resolve()
-                or selected_reference.get('sha256') != sha256_file(args.calibration)):
-            raise ValueError('calibration differs from the selected budget-selection report')
-        calibration = budget_reports[args.token_budget]
-        if plan['mode'] == 'api':
-            calibration_costs = {
-                budget: _report_accounted_cost(budget_reports[budget], label=f'{budget}')
-                for budget in (32000, 64000, 96000)
-            }
-            if args.prior_cost_cny is None:
-                raise ValueError('formal API evaluation requires explicit --prior-cost-cny')
-            prior_cost = args.prior_cost_cny
-            prior_total = sum(calibration_costs.values()) + prior_cost
-        else:
-            calibration_costs = {}
-            prior_cost = 0.0
-            prior_total = 0.0
-        plan['budget_selection_sha256'] = sha256_file(args.budget_selection)
-        gate = cost_gate(execution_count=plan['execution_count'], calibration=calibration,
-                         mode=plan['mode'], price=price, budget_cny=args.budget_cny,
-                         hours=args.wall_time_limit_hours)
-        if not gate['passed']:
-            raise ValueError('formal cost gate failed: ' + '; '.join(gate['failures']))
-        formal_projection = gate['projections'].get('formal_cost_cny')
-        if plan['mode'] == 'api' and (
-                formal_projection is None or formal_projection + prior_total > args.budget_cny):
-            raise ValueError('formal cost gate failed: calibration/projection plus prior cost exceeds budget')
-        gate['calibration_costs_cny'] = calibration_costs
-        gate['prior_cost_cny'] = prior_cost
-        gate['prior_total_cny'] = prior_total
-        plan['calibration_costs_cny'] = calibration_costs
-        plan['prior_cost_cny'] = prior_cost
-        plan['prior_total_cny'] = prior_total
-        plan['cost_gate'] = gate
     plan['price_quote'] = json.loads(args.prices.read_text()) if args.prices else None
-    plan['budget_cny'] = args.budget_cny
     plan['preflight_only'] = args.preflight_only
     if args.preflight_only:
         plan['preflight_concurrency'] = args.preflight_concurrency
@@ -639,6 +658,10 @@ def main(argv=None) -> int:
         if not args.resume:
             raise FileExistsError('output exists; use --resume for identical configuration')
         previous = json.loads((args.output / 'launch.json').read_text())
+        if 'token_budget' in previous or 'budget_policy' in previous:
+            raise ValueError('legacy budgeted run cannot be resumed by an unbudgeted launch')
+        if 'execution_policy' not in previous:
+            raise ValueError('resume launch has no execution_policy; preserve it as a legacy artifact')
         if previous != plan:
             raise ValueError('resume launch fingerprint/configuration differs')
         if (args.output / '_COMPLETE').exists():
@@ -668,20 +691,17 @@ def main(argv=None) -> int:
     else:
         args.output.mkdir(parents=True)
         write_json_atomic(args.output / 'launch.json', plan)
-    env = dict(os.environ, DCI_DOCUMENT_TOKEN_BUDGET=str(args.token_budget),
+    env = dict(os.environ,
                DCI_WORKSPACE_PREFETCH='1', DCI_WORKSPACE_PREFETCH_BATCH_SIZE=str(args.concurrency))
-    if args.execute and backend['backend']['kind'] == 'vllm':
-        # Bind counting to the same server/model as inference, including direct
-        # launches that do not use the Qwen shell wrapper.
-        env.update(DCI_TOKEN_COUNT_BASE_URL=backend['backend']['base_url'],
-                   DCI_TOKEN_COUNT_MODEL=backend['model']['served_model_name'],
-                   DCI_TOKEN_COUNT_PYTHON=sys.executable)
+    env.pop('DCI_DOCUMENT_TOKEN_BUDGET', None)
     # Inspect's local HTTP bridge and local model endpoints must bypass proxies.
     no_proxy = ','.join(filter(None, (env.get('NO_PROXY'), env.get('no_proxy'), 'localhost,127.0.0.1,::1')))
     env['NO_PROXY'] = env['no_proxy'] = no_proxy
     env.pop('DCI_PROTOCOL_PROFILE', None)
     ledger_path = args.output / 'ledger.json'
-    ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else {'reservations': {}, 'attempts': []}
+    ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else {'attempts': []}
+    if ledger.get('reservations'):
+        raise ValueError('legacy budgeted ledger cannot be resumed by an unbudgeted launch')
     samples = []
     started = time.monotonic()
     prior_elapsed = ledger.get('elapsed_seconds', 0)
@@ -726,24 +746,8 @@ def main(argv=None) -> int:
             env['DCI_PROTOCOL_PROFILE'] = 'document-pool-v2-' + job['tier']
             run = args.output / 'evaluation' / plan['model_key'] / job['task_id'] / 'runs' / (args.split + '-' + job['tier'])
             if not (run / '_COMPLETE').exists():
-                reserved = price.reservation(len(job['query_ids']), args.token_budget) if price else 0
-                all_reserved, first_reserved = _reservation_totals(ledger)
-                batch_attempts = [attempt_row for attempt_row in ledger['attempts']
-                                  if isinstance(attempt_row, dict) and attempt_row.get('batch') == name]
-                is_first_attempt = not batch_attempts
-                prior_total = plan.get('prior_total_cny', 0) if plan['mode'] == 'api' and args.split == 'test' else 0
-                all_limit = args.budget_cny - prior_total
-                if all_limit < 0 or all_reserved + reserved > all_limit:
-                    raise ValueError('spending guard: cannot reserve the next batch within budget')
                 attempt = len(ledger['attempts'])
-                reservation_key = f'{name}:{attempt}'
-                if is_first_attempt and plan['mode'] == 'api' and args.split == 'test':
-                    first_limit = min(args.budget_cny * 0.8, all_limit)
-                    if first_reserved + reserved > first_limit:
-                        raise ValueError('spending guard: formal first-attempt allocation exceeds 80% ceiling')
-                ledger['reservations'][reservation_key] = reserved
-                ledger['attempts'].append({'batch': name, 'attempt': attempt, 'reservation_key': reservation_key,
-                                           'reserved_cny': reserved, 'status': 'started',
+                ledger['attempts'].append({'batch': name, 'attempt': attempt, 'status': 'started',
                                            'hardware_session': hardware_session})
                 write_json_atomic(ledger_path, ledger)
                 remaining = (args.wall_time_limit_hours * 3600 - prior_elapsed - (time.monotonic() - started)
@@ -751,8 +755,21 @@ def main(argv=None) -> int:
                 if remaining is not None and remaining <= 0:
                     raise ValueError('run wall-time limit reached')
                 batch_started = time.monotonic()
+
+                def report_progress():
+                    current = partial_batch_progress(run, job['query_ids'])
+                    last_completed = current.pop('last_completed_at')
+                    elapsed = time.monotonic() - batch_started
+                    return {'event': 'batch_progress', 'batch': name, **current,
+                            'completed': len(samples) + current['batch_completed'],
+                            'planned': plan['execution_count'],
+                            'elapsed_seconds': round(elapsed, 1),
+                            'seconds_since_last_completion': round(
+                                time.time() - last_completed if last_completed is not None else elapsed, 1)}
+
                 code = run_child(command_for(job, args, plan['model_key']), env=env,
-                                 log=args.output / 'logs' / f'{name}-{attempt}.log', timeout=remaining)
+                                 log=args.output / 'logs' / f'{name}-{attempt}.log', timeout=remaining,
+                                 progress=report_progress)
                 ledger['attempts'][-1].update(exit_code=code, elapsed_seconds=time.monotonic() - batch_started,
                                             tier=job['tier'], status='complete' if (run / '_COMPLETE').exists() else 'interrupted')
                 if source_fingerprint() != plan['source_fingerprint']:
@@ -762,26 +779,17 @@ def main(argv=None) -> int:
                     raise RuntimeError('batch interrupted; preserve artifacts and resume: ' + name)
                 batch_samples = completed_samples(run, job)
                 if price:
-                    costs = [price.cost(row['usage'])['cost_cny'] for row in batch_samples]
-                    if any(cost is None for cost in costs):
-                        ledger['attempts'][-1]['status'] = 'billing_usage_unavailable'
-                        write_json_atomic(ledger_path, ledger)
-                        raise ValueError('API usage missing; spending remains reserved, execution stopped')
-                    # A resumed attempt may have unobserved spend; retain its reservation.
-                    if is_first_attempt:
-                        ledger['reservations'][reservation_key] = sum(costs)
+                    _record_cost_report(ledger, name, _cost_report(price, batch_samples))
                 write_json_atomic(ledger_path, ledger)
-                if sum(ledger['reservations'].values()) > all_limit:
-                    raise ValueError('recorded usage exceeded spending limit; execution stopped')
-                if plan['mode'] == 'api' and args.split == 'test':
-                    _, first_spent = _reservation_totals(ledger)
-                    if first_spent > min(args.budget_cny * .8, all_limit):
-                        raise ValueError('recorded formal first-attempt usage exceeded allocation; execution stopped')
             restored = completed_samples(run, job)
-            if price and any(price.cost(row['usage'])['cost_cny'] is None for row in restored):
-                raise ValueError('API usage missing in completed batch; execution stopped')
+            if price:
+                _record_cost_report(ledger, name, _cost_report(price, restored))
             samples.extend(restored)
-            print(json.dumps({'batch': name, 'completed': len(samples), 'planned': plan['execution_count']}), flush=True)
+            batch_valid = sum(sample['valid'] for sample in restored)
+            batch_failures = Counter(sample['failure']['kind'] for sample in restored if not sample['valid'])
+            print(json.dumps({'batch': name, 'completed': len(samples), 'planned': plan['execution_count'],
+                              'batch_valid': batch_valid, 'batch_invalid': len(restored) - batch_valid,
+                              'failures': dict(batch_failures)}), flush=True)
         elapsed = prior_elapsed + time.monotonic() - started
         summary = (
             summarize(samples, expected_tasks=plan['expected_tasks'], elapsed_seconds=elapsed, price=price)
@@ -802,9 +810,9 @@ def main(argv=None) -> int:
             'Parallel query durations are not additive wall time. '
             'After an unclean interruption, total elapsed may include downtime.')
         summary.update({key: plan[key] for key in ('split', 'selection_sha256', 'source_fingerprint', 'backend_sha256',
-                                                  'concurrency', 'token_budget', 'complete_scope', 'model_key', 'mode')})
-        if 'budget_policy' in plan:
-            summary['budget_policy'] = plan['budget_policy']
+                                                  'concurrency', 'execution_policy', 'benchmark_contract_version',
+                                                  'complete_scope', 'model_key', 'mode')})
+        summary.update({key: plan[key] for key in ('selected_tasks', 'excluded_tasks', 'expected_tasks', 'blocked_tasks')})
         if runtime_identity is not None:
             summary['agent_runtime'] = runtime_identity
         for tier in TIERS:
@@ -820,12 +828,48 @@ def main(argv=None) -> int:
                     utilization.append(float(columns[2]))
             summary['gpu_utilization'] = (sum(utilization) / len(utilization)) if utilization else None
             summary['gpu_telemetry']['numeric_samples'] = len(utilization)
-        summary['spending_guard'] = {'accounted_or_reserved_cny': sum(ledger['reservations'].values()),
-                                    'prior_cost_cny': plan.get('prior_total_cny', 0),
-                                    'model_total_accounted_or_reserved_cny':
-                                        plan.get('prior_total_cny', 0) + sum(ledger['reservations'].values()),
-                                    'budget_cny': args.budget_cny,
-                                    'attempts': len(ledger['attempts']), 'ledger': 'ledger.json'}
+        cost_reports = []
+        if price:
+            for attempt in ledger['attempts']:
+                if not isinstance(attempt, dict):
+                    continue
+                report = attempt.get('cost_reporting')
+                if report is None and 'accounted_cost_cny' in attempt:
+                    # Preserve an older unbudgeted ledger's measured cost while
+                    # making its availability explicit for future resumes.
+                    report = {
+                        'availability': 'complete',
+                        'sample_count': None,
+                        'available_samples': None,
+                        'cost_cny': attempt['accounted_cost_cny'],
+                        'basis': ['legacy_accounted_usage'],
+                    }
+                    attempt['cost_reporting'] = report
+                    attempt.pop('accounted_cost_cny', None)
+                elif report is None:
+                    report = {
+                        'availability': 'incomplete',
+                        'sample_count': None,
+                        'available_samples': None,
+                        'cost_cny': None,
+                        'basis': ['usage_unavailable'],
+                    }
+                    attempt['cost_reporting'] = report
+                cost_reports.append(report)
+        all_costs_available = bool(price) and bool(cost_reports) and all(
+            report.get('availability') == 'complete' and report.get('cost_cny') is not None
+            for report in cost_reports
+        )
+        summary['cost_reporting'] = {
+            'mode': 'usage-only',
+            'price_quote': plan.get('price_quote'),
+            'availability': ('complete' if all_costs_available else 'incomplete') if price else 'not_requested',
+            'accounted_cost_cny': (sum(report['cost_cny'] for report in cost_reports)
+                                   if all_costs_available else None),
+            'attempts': len(ledger['attempts']),
+            'incomplete_attempts': sum(report.get('availability') != 'complete' for report in cost_reports),
+            'ledger': 'ledger.json',
+        }
         write_json_atomic(args.output / 'summary.json', summary)
         write_json_atomic(args.output / '_COMPLETE', {'summary_sha256': sha256_file(args.output / 'summary.json'),
                                                       'launch_fingerprint': plan['fingerprint']})

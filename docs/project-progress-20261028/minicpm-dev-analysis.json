@@ -1,0 +1,351 @@
+{
+  "schema_version": "dci-minicpm-dev-analysis-v1",
+  "run": "results/MiniCPM5-2B/benchmark-v2-dev-64k-runs/dev64k-pos10-20261118/dev",
+  "summary_sha256": "d214f8d23d470279bf14e3c760c22e5b9347c7f258ca5284d79cdde5c49d9558",
+  "completed": 400,
+  "valid": 161,
+  "tiers": {
+    "lite": {
+      "count": 200,
+      "valid": 116,
+      "recall_at_10": 0.22778571428571429,
+      "f1_at_10": 0.15022919074389662,
+      "ndcg_at_10": 0.21462484601543813
+    },
+    "full": {
+      "count": 200,
+      "valid": 45,
+      "recall_at_10": 0.12178571428571429,
+      "f1_at_10": 0.09610516934046347,
+      "ndcg_at_10": 0.12103683709318677
+    }
+  },
+  "valid_only": {
+    "lite": {
+      "count": 116,
+      "valid": 116,
+      "recall_at_10": 0.39273399014778326,
+      "f1_at_10": 0.2590158461101666,
+      "ndcg_at_10": 0.37004283795765197
+    },
+    "full": {
+      "count": 45,
+      "valid": 45,
+      "recall_at_10": 0.5412698412698412,
+      "f1_at_10": 0.42713408595761543,
+      "ndcg_at_10": 0.5379414981919411
+    }
+  },
+  "languages": {
+    "en": {
+      "lite": {
+        "count": 100,
+        "valid": 48,
+        "recall_at_10": 0.15166666666666667,
+        "f1_at_10": 0.08927605727605728,
+        "ndcg_at_10": 0.14085262968960666
+      },
+      "full": {
+        "count": 100,
+        "valid": 21,
+        "recall_at_10": 0.09,
+        "f1_at_10": 0.06681818181818182,
+        "ndcg_at_10": 0.09
+      }
+    },
+    "zh": {
+      "lite": {
+        "count": 100,
+        "valid": 68,
+        "recall_at_10": 0.3039047619047619,
+        "f1_at_10": 0.211182324211736,
+        "ndcg_at_10": 0.2883970623412696
+      },
+      "full": {
+        "count": 100,
+        "valid": 24,
+        "recall_at_10": 0.15357142857142858,
+        "f1_at_10": 0.1253921568627451,
+        "ndcg_at_10": 0.15207367418637352
+      }
+    }
+  },
+  "paired_validity": {
+    "False/False": 70,
+    "True/False": 85,
+    "False/True": 14,
+    "True/True": 31
+  },
+  "both_valid": {
+    "lite": {
+      "count": 31,
+      "valid": 31,
+      "recall_at_10": 0.706605222734255,
+      "f1_at_10": 0.5289756100951547,
+      "ndcg_at_10": 0.6901400153558223
+    },
+    "full": {
+      "count": 31,
+      "valid": 31,
+      "recall_at_10": 0.6566820276497696,
+      "f1_at_10": 0.49100109251911905,
+      "ndcg_at_10": 0.6518505618915276
+    }
+  },
+  "failures": [
+    {
+      "kind": "invalid_json",
+      "message": "final answer did not match DCI ranked_doc_ids JSON schema",
+      "count": 235
+    },
+    {
+      "kind": "tool_failure",
+      "message": "required read phase ended without a nonempty corpus read receipt",
+      "count": 2
+    },
+    {
+      "kind": "invalid_json",
+      "message": "Unknown document IDs. Copy exact doc_id values from corpus results; filenames are not IDs (d000001.md -> d000001).",
+      "count": 2
+    }
+  ],
+  "delta_vs_qwen64": {
+    "lite": {
+      "recall_at_10": -0.40031944444444445,
+      "f1_at_10": -0.24075396825396822,
+      "ndcg_at_10": -0.3868737596532023
+    },
+    "full": {
+      "recall_at_10": -0.45027976190476193,
+      "f1_at_10": -0.27750885586721497,
+      "ndcg_at_10": -0.4214773160647448
+    }
+  },
+  "usage": {
+    "input_tokens": 13439743,
+    "output_tokens": 118726,
+    "total_tokens": 13558469
+  },
+  "mean_total_tokens": 33896.1725,
+  "elapsed_seconds": 16357.579865919426,
+  "p50_seconds": 111.376,
+  "p95_seconds": 152.184,
+  "gpu_utilization": 11.345233650675128,
+  "queries_per_hour": 88.03258255826712,
+  "hardware_sessions": [
+    {
+      "execution": {
+        "concurrency": 4,
+        "context_length": 65536,
+        "dtype": "bfloat16",
+        "kind": "sglang",
+        "max_num_seqs": null,
+        "tensor_parallel_size": 4
+      },
+      "model_server": {
+        "captured_at": "2026-11-18T04:17:17.824121+00:00",
+        "cuda_visible_devices": "0,1,2,3",
+        "gpu_count": 4,
+        "gpus": [
+          {
+            "capability": [
+              12,
+              0
+            ],
+            "index": 0,
+            "name": "NVIDIA GeForce RTX 5090",
+            "total_memory_bytes": 33668988928
+          },
+          {
+            "capability": [
+              12,
+              0
+            ],
+            "index": 1,
+            "name": "NVIDIA GeForce RTX 5090",
+            "total_memory_bytes": 33668988928
+          },
+          {
+            "capability": [
+              12,
+              0
+            ],
+            "index": 2,
+            "name": "NVIDIA GeForce RTX 5090",
+            "total_memory_bytes": 33668988928
+          },
+          {
+            "capability": [
+              12,
+              0
+            ],
+            "index": 3,
+            "name": "NVIDIA GeForce RTX 5090",
+            "total_memory_bytes": 33668988928
+          }
+        ],
+        "host": {
+          "architecture": "x86_64",
+          "available_cpu_count": 128,
+          "captured_at": "2026-11-18T04:17:17.902891+00:00",
+          "cpu_models": [
+            "INTEL(R) XEON(R) GOLD 6530"
+          ],
+          "cuda_visible_devices": "0,1,2,3",
+          "gpu_count": 4,
+          "gpu_status": "available",
+          "gpus": [
+            {
+              "driver_version": "580.95.05",
+              "index": "0",
+              "memory_total_mib": "32607",
+              "name": "NVIDIA GeForce RTX 5090"
+            },
+            {
+              "driver_version": "580.95.05",
+              "index": "1",
+              "memory_total_mib": "32607",
+              "name": "NVIDIA GeForce RTX 5090"
+            },
+            {
+              "driver_version": "580.95.05",
+              "index": "2",
+              "memory_total_mib": "32607",
+              "name": "NVIDIA GeForce RTX 5090"
+            },
+            {
+              "driver_version": "580.95.05",
+              "index": "3",
+              "memory_total_mib": "32607",
+              "name": "NVIDIA GeForce RTX 5090"
+            }
+          ],
+          "logical_cpu_count": 128,
+          "memory_total_bytes": 536107974656,
+          "os": "Linux",
+          "scope": "runner_host_inventory; not proof of model device allocation"
+        },
+        "packages": {
+          "compressed-tensors": "0.18.0",
+          "flashinfer-python": "0.6.18",
+          "sglang": "0.0.0.dev18110+g4309c7ce1",
+          "torch": "2.13.0+cu130",
+          "transformers": "5.12.1",
+          "vllm": null
+        },
+        "source": "backend_manifest.runtime",
+        "torch_cuda": "13.0",
+        "unknown_reason": null
+      },
+      "runner_host": {
+        "architecture": "x86_64",
+        "available_cpu_count": 128,
+        "captured_at": "2026-11-18T04:33:12.778486+00:00",
+        "cpu_models": [
+          "INTEL(R) XEON(R) GOLD 6530"
+        ],
+        "cuda_visible_devices": "0,1,2,3",
+        "gpu_count": 4,
+        "gpu_status": "available",
+        "gpus": [
+          {
+            "driver_version": "580.95.05",
+            "index": "0",
+            "memory_total_mib": "32607",
+            "name": "NVIDIA GeForce RTX 5090"
+          },
+          {
+            "driver_version": "580.95.05",
+            "index": "1",
+            "memory_total_mib": "32607",
+            "name": "NVIDIA GeForce RTX 5090"
+          },
+          {
+            "driver_version": "580.95.05",
+            "index": "2",
+            "memory_total_mib": "32607",
+            "name": "NVIDIA GeForce RTX 5090"
+          },
+          {
+            "driver_version": "580.95.05",
+            "index": "3",
+            "memory_total_mib": "32607",
+            "name": "NVIDIA GeForce RTX 5090"
+          }
+        ],
+        "logical_cpu_count": 128,
+        "memory_total_bytes": 536107974656,
+        "os": "Linux",
+        "scope": "runner_host_inventory; not proof of model device allocation"
+      }
+    }
+  ],
+  "runtime_identity_matches_qwen64": true,
+  "source_fingerprints": {
+    "minicpm": "9744b10372e89de922b7e2f567f234e41635704251db41827ed993ff5087ca88",
+    "qwen64": "b1acad125ccbd4be6327e8e59e1f09db7f3515689ede6b1cbf2700205b79ae33"
+  },
+  "comparison_limit": "Matched data, budget and Frozen identity; different source fingerprints, adapters, serving stacks and concurrency. Not a controlled model-only or efficiency comparison.",
+  "failure_examples": [
+    {
+      "task": "argumentation_en",
+      "tier": "lite",
+      "query_id": "test-international-ghbunhf-con01a",
+      "path": "results/MiniCPM5-2B/benchmark-v2-dev-64k-runs/dev64k-pos10-20261118/dev/evaluation/MiniCPM5-2B/argumentation_en/runs/dev-lite/test-international-ghbunhf-con01a/final.json",
+      "sha256": "13279a003e8729cb1d6ad2f1a4b239c2380e5e5dd426b365b0ffe08563614da6",
+      "raw_final_excerpt": "name=\"read\"> name=\"path\">/workspace/corpus/d001304.md",
+      "repair_attempts": 1,
+      "finalize_events": [
+        {
+          "action": "finalize",
+          "forecast": {
+            "count_method": "tokenizer",
+            "finalReserve": 12783,
+            "futureToolResults": 1,
+            "nextInput": 5239,
+            "nextRequest": 6263,
+            "reserve": 37620,
+            "safetyTokens": 32,
+            "toolGrowth": 8192
+          },
+          "reason": "remaining budget reserved for final submission",
+          "remaining_seconds": null,
+          "remaining_tokens": 37011,
+          "reserve_tokens": 37620,
+          "tool_choice": "none",
+          "turn": 7
+        }
+      ]
+    },
+    {
+      "task": "argumentation_en",
+      "tier": "full",
+      "query_id": "test-international-ghbunhf-con01a",
+      "path": "results/MiniCPM5-2B/benchmark-v2-dev-64k-runs/dev64k-pos10-20261118/dev/evaluation/MiniCPM5-2B/argumentation_en/runs/dev-full/test-international-ghbunhf-con01a/final.json",
+      "sha256": "cda21fe0f15cda3a9055f6027cb9fe2ed850422cc493535c1a18ce875bb6abb3",
+      "raw_final_excerpt": "name=\"bash\"> name=\"command\"><![CDATA[cd /workspace/corpus && for f in d000683.md d000693.md d001043.md d001044.md d001059.md d001084.md d001089.md d001099.md d0",
+      "repair_attempts": 1,
+      "finalize_events": [
+        {
+          "action": "finalize",
+          "forecast": {
+            "count_method": "tokenizer",
+            "finalReserve": 18841,
+            "futureToolResults": 1,
+            "nextInput": 8268,
+            "nextRequest": 9292,
+            "reserve": 46707,
+            "safetyTokens": 32,
+            "toolGrowth": 8192
+          },
+          "reason": "remaining budget reserved for final submission",
+          "remaining_seconds": null,
+          "remaining_tokens": 42358,
+          "reserve_tokens": 46707,
+          "tool_choice": "none",
+          "turn": 4
+        }
+      ]
+    }
+  ]
+}

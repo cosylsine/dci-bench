@@ -226,6 +226,8 @@ def build_sglang_manifest(
     tensor_parallel_size: int,
     context_length: int,
     dtype: str,
+    max_running_requests: int | None = None,
+    mem_fraction_static: float | None = None,
     generation_config: dict[str, Any] | None = None,
     runtime_info_path: Path | None = None,
     adapter: str = "openai-chat-completions",
@@ -276,6 +278,14 @@ def build_sglang_manifest(
             "rate_limit_policy": None,
         },
     }
+    if max_running_requests is not None:
+        if max_running_requests < 1:
+            raise ValueError('max_running_requests must be positive')
+        payload['backend']['max_running_requests'] = max_running_requests
+    if mem_fraction_static is not None:
+        if not 0 < mem_fraction_static < 1:
+            raise ValueError('mem_fraction_static must be between zero and one')
+        payload['backend']['mem_fraction_static'] = mem_fraction_static
     if thinking_policy is not None:
         payload["backend"]["thinking_policy"] = deepcopy(thinking_policy)
     runtime_info = _load_runtime_info(runtime_info_path)
@@ -300,6 +310,8 @@ def build_vllm_manifest(
     dtype: str,
     max_num_seqs: int,
     gpu_memory_utilization: float,
+    enable_prefix_caching: bool | None = None,
+    mamba_cache_mode: str | None = None,
     generation_config: dict[str, Any] | None = None,
     runtime_info_path: Path | None = None,
     adapter: str = "openai-chat-completions",
@@ -335,6 +347,10 @@ def build_vllm_manifest(
         max_num_seqs=max_num_seqs,
         gpu_memory_utilization=gpu_memory_utilization,
     )
+    if enable_prefix_caching is not None:
+        payload["backend"]["enable_prefix_caching"] = enable_prefix_caching
+    if mamba_cache_mode is not None:
+        payload["backend"]["mamba_cache_mode"] = mamba_cache_mode
     payload["manifest_sha256"] = _canonical_sha256(
         {key: value for key, value in payload.items() if key != "manifest_sha256"}
     )
@@ -423,6 +439,10 @@ def validate_backend_manifest(
             raise ValueError("backend manifest weight digest mismatch")
     if "runtime" in backend and not isinstance(backend["runtime"], dict):
         raise ValueError("backend manifest runtime must be a JSON object")
+    if "enable_prefix_caching" in backend and not isinstance(backend["enable_prefix_caching"], bool):
+        raise ValueError("backend enable_prefix_caching must be a boolean")
+    if "mamba_cache_mode" in backend and backend["mamba_cache_mode"] not in ("none", "align", "all"):
+        raise ValueError("backend mamba_cache_mode must be none, align or all")
     if generation_contract is None:
         resolve_generation_config(backend)
     else:
@@ -478,6 +498,10 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--language-model-only", action="store_true")
     parser.add_argument("--max-num-seqs", type=int)
     parser.add_argument("--gpu-memory-utilization", type=float)
+    parser.add_argument("--enable-prefix-caching", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--mamba-cache-mode", choices=["none", "align", "all"])
+    parser.add_argument("--max-running-requests", type=int)
+    parser.add_argument("--mem-fraction-static", type=float)
     parser.add_argument("--tool-call-parser", required=True)
     parser.add_argument("--sampling-backend", required=True)
     parser.add_argument("--tensor-parallel-size", type=int, required=True)
@@ -514,6 +538,8 @@ def main() -> None:
             language_model_only=args.language_model_only,
             max_num_seqs=args.max_num_seqs,
             gpu_memory_utilization=args.gpu_memory_utilization,
+            enable_prefix_caching=args.enable_prefix_caching,
+            mamba_cache_mode=args.mamba_cache_mode,
         )
     else:
         manifest = build_sglang_manifest(
@@ -521,6 +547,8 @@ def main() -> None:
             sglang_version=args.sglang_version,
             sglang_git_revision=args.sglang_git_revision,
             sampling_backend=args.sampling_backend,
+            max_running_requests=args.max_running_requests,
+            mem_fraction_static=args.mem_fraction_static,
         )
     write_json_atomic(args.output, manifest)
     print(args.output)

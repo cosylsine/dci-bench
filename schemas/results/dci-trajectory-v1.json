@@ -5,5 +5,5 @@
   "type": "object",
   "additionalProperties": true,
   "required": ["schema_version", "run_id", "task", "query_id", "started_at", "ended_at", "events"],
-  "properties": {"schema_version": {"const": "dci-trajectory-v1"}, "run_id": {"type": "string", "minLength": 1}, "task": {"type": "string", "minLength": 1}, "query_id": {"type": "string", "minLength": 1}, "started_at": {"type": ["string", "null"]}, "ended_at": {"type": ["string", "null"]}, "events": {"type": "array"}, "messages": {"type": "array"}, "usage_by_turn": {"type": "array"}, "failure": {"type": ["object", "null"]}}
+  "properties": {"schema_version": {"const": "dci-trajectory-v1"}, "run_id": {"type": "string", "minLength": 1}, "task": {"type": "string", "minLength": 1}, "query_id": {"type": "string", "minLength": 1}, "started_at": {"type": ["string", "null"]}, "ended_at": {"type": ["string", "null"]}, "trajectory_tokens": {"type": ["integer", "null"], "minimum": 0}, "trajectory_token_method": {"type": ["string", "null"], "enum": ["final_request_input_plus_output", null]}, "events": {"type": "array"}, "messages": {"type": "array"}, "usage_by_turn": {"type": "array"}, "failure": {"type": ["object", "null"]}}
 }

@@ -30,12 +30,14 @@ from dci_bench.data.registry import get_task, validate_task_manifest
 from dci_bench.data.document_runtime import audit_document_ids
 from dci_bench.protocol.contracts import (
     BENCHMARK_CONTRACT_VERSION,
+    EXECUTION_POLICY,
     MAX_TOTAL_MODEL_TOKENS,
     protocol_contract,
 )
 from dci_bench.results.protocol import (
     ResultIntegrityError,
     ResultValidationError,
+    TRAJECTORY_TOKEN_METHOD,
     append_task_index_run,
     artifact_record,
     build_run_manifest,
@@ -674,7 +676,17 @@ def _normalize_trajectory(
     sample: Any | None,
     failure: Mapping[str, str] | None,
     agent_runtime: Mapping[str, Any] | None = None,
+    trajectory_tokens: int | None = None,
+    trajectory_token_method: str | None = None,
 ) -> dict[str, Any]:
+    if trajectory_tokens is not None and (
+        isinstance(trajectory_tokens, bool)
+        or not isinstance(trajectory_tokens, int)
+        or trajectory_tokens < 0
+    ):
+        raise ResultIntegrityError("Pi final trajectory_tokens must be a nonnegative integer or null")
+    if trajectory_token_method is not None and trajectory_token_method != TRAJECTORY_TOKEN_METHOD:
+        raise ResultIntegrityError("Pi trajectory_token_method is unsupported")
     payload, read_error = _load_object(path)
     synthetic_failure = payload is None
     if payload is None:
@@ -713,6 +725,21 @@ def _normalize_trajectory(
     ) or _utc_now()
     payload.setdefault("events", [])
     payload.setdefault("messages", [])
+    existing_trajectory_tokens = payload.get("trajectory_tokens")
+    if existing_trajectory_tokens is not None and (
+        isinstance(existing_trajectory_tokens, bool)
+        or not isinstance(existing_trajectory_tokens, int)
+        or existing_trajectory_tokens < 0
+    ):
+        raise ResultIntegrityError("Pi trace trajectory_tokens must be a nonnegative integer or null")
+    if trajectory_tokens is not None:
+        if payload.get("trajectory_tokens") not in (None, trajectory_tokens):
+            raise ResultIntegrityError("Pi final and trace trajectory token totals disagree")
+        payload["trajectory_tokens"] = trajectory_tokens
+    if trajectory_token_method is not None:
+        if payload.get("trajectory_token_method") not in (None, trajectory_token_method):
+            raise ResultIntegrityError("Pi final and trace trajectory token methods disagree")
+        payload["trajectory_token_method"] = trajectory_token_method
     payload["failure"] = dict(failure) if failure is not None else None
     if agent_runtime is not None and synthetic_failure:
         payload["agent_runtime"] = dict(agent_runtime)
@@ -767,7 +794,10 @@ def _failure_for(
     inspect_error = _sample_error(inspect_sample)
     if inspect_error:
         return {"kind": _classify_message(inspect_error), "message": _redact(inspect_error, secrets_to_remove)}
-    if usage.get("available") is not True:
+    if (
+        usage.get("available") is not True
+        and not (isinstance(EXECUTION_POLICY, Mapping) and EXECUTION_POLICY.get("mode") == "unbudgeted")
+    ):
         return {
             "kind": "usage_unavailable",
             "message": "Inspect sample model_usage was missing or incomplete",
@@ -863,13 +893,14 @@ def build_and_publish_sample(
         "working_time_seconds": getattr(inspect_sample, "working_time", None) if inspect_sample is not None else None,
     }
     timing_available = timing["wall_time_seconds"] is not None and timing["working_time_seconds"] is not None
-    valid = raw_valid and failure is None and sandbox_valid and usage["available"] is True and timing_available
+    unbudgeted = isinstance(EXECUTION_POLICY, Mapping) and EXECUTION_POLICY.get("mode") == "unbudgeted"
+    valid = raw_valid and failure is None and sandbox_valid and (unbudgeted or usage["available"] is True) and timing_available
     if raw_valid and failure is None and not sandbox_valid:
         failure = {
             "kind": "infrastructure_error",
             "message": "Pi result did not attest local Inspect and Bubblewrap tool sandboxes",
         }
-    if raw_valid and failure is None and usage["available"] is not True:
+    if raw_valid and failure is None and usage["available"] is not True and not unbudgeted:
         failure = {
             "kind": "usage_unavailable",
             "message": "Inspect sample model_usage was missing or incomplete",
@@ -889,14 +920,43 @@ def build_and_publish_sample(
         sample=inspect_sample,
         failure=failure,
         agent_runtime=expected_runtime,
+        trajectory_tokens=final.get("trajectory_tokens"),
+        trajectory_token_method=final.get("trajectory_token_method"),
     )
     if expected_runtime is not None and trajectory.get("agent_runtime") != expected_runtime:
         raise ResultIntegrityError(
             "Pi trace runtime identity does not match the verified parent runtime"
         )
     trace_total = _trace_total(trajectory)
+    trajectory_tokens = trajectory.get("trajectory_tokens")
+    trajectory_token_method = trajectory.get("trajectory_token_method")
     inspect_total = usage.get("total_tokens")
-    if valid and (trace_total is None or trace_total != inspect_total):
+    trace_usage_known = type(trace_total) is int and trace_total >= 0
+    inspect_usage_known = (
+        usage["available"] is True
+        and type(inspect_total) is int
+        and inspect_total >= 0
+    )
+    if unbudgeted:
+        if valid and trace_usage_known and inspect_usage_known and trace_total != inspect_total:
+            valid = False
+            failure = {
+                "kind": "usage_unavailable",
+                "message": f"Pi and Inspect token totals disagree: Pi={trace_total}, Inspect={inspect_total}",
+            }
+            trajectory["failure"] = failure
+            write_json_atomic(trace_path, trajectory)
+        if not (trace_usage_known and inspect_usage_known):
+            usage = {
+                **usage,
+                "available": False,
+                "input_tokens": None,
+                "output_tokens": None,
+                "total_tokens": None,
+                "cache_read_tokens": None,
+                "cache_write_tokens": None,
+            }
+    elif valid and (trace_total is None or trace_total != inspect_total):
         valid = False
         failure = {
             "kind": "usage_unavailable",
@@ -923,10 +983,14 @@ def build_and_publish_sample(
         "execution": "pi.final/trace",
         "trace": "pi.trace",
         "trace_total_tokens": trace_total,
+        "trajectory_tokens": trajectory_tokens,
+        "trajectory_token_method": trajectory_token_method,
         "usage_cross_check": (
-            None if trace_total is None or inspect_total is None else trace_total == inspect_total
+            None if not (trace_usage_known and inspect_usage_known) else trace_total == inspect_total
         ),
     }
+    if unbudgeted:
+        provenance["execution_policy"] = dict(EXECUTION_POLICY)
     if expected_runtime is not None:
         provenance["agent_runtime"] = expected_runtime
         synthetic_failures = {
@@ -948,6 +1012,8 @@ def build_and_publish_sample(
         status="success" if valid else failure["kind"],
         failure=None if valid else failure,
         usage=usage,
+        trajectory_tokens=trajectory_tokens,
+        trajectory_token_method=trajectory_token_method,
         timing=timing,
         execution={
             "agent_steps": final.get("agent_steps", 0),
@@ -1138,6 +1204,7 @@ def execute_phase4(
         code=code_info,
         run_fingerprint=fingerprint,
         max_total_model_tokens=MAX_TOTAL_MODEL_TOKENS,
+        execution_policy=EXECUTION_POLICY,
         max_concurrency=args.max_concurrency,
     )
     if args.resume_run:

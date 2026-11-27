@@ -24,8 +24,6 @@
     "load_model": false
   },
   "prompt_policy": {
-    "initial_prompt_template": "Execution budget: at most {max_total_model_tokens} cumulative input plus output model tokens for this query. Replaying the conversation on each request also spends this budget. Stop searching once the inspected evidence supports your answer. Avoid repeating identical tool calls. The harness may end the search phase when the remaining budget is low or identical calls repeat; any final answer must still satisfy the read-evidence and JSON rules.",
-    "final_prompt": "The search phase is now complete: {reason}. The remaining cumulative model-token budget is {remaining_tokens}. Tools are disabled for the final response. Before submitting, review the inspected evidence against the query and task instruction. Keep each document that provides evidence relevant to the requested information; shared keywords, a similar topic, or a successful read alone are insufficient. Retain multiple relevant documents when supported; do not reduce the answer to one merely for brevity. Remove unsupported candidates and rank the retained documents by relevance. Return only the final JSON object with ranked_doc_ids, at most 10 unique document IDs. Use exact document IDs from read results or corpus filename mappings; at least one nonempty read receipt is required, not a separate receipt for every submitted ID. Filenames are not IDs (d000001.md -> d000001). Do not add documents merely to fill slots.",
     "final_repair_prompt": "The previous final response cannot be accepted: {reason}. Tools remain disabled. Use only the corpus evidence already inspected. Use exact document IDs from read results or corpus filename mappings; at least one nonempty read receipt is required, not a separate receipt for every submitted ID; every submitted ID must exist in the corpus. Filenames are not IDs (d000001.md -> d000001). Return only a JSON object with ranked_doc_ids containing 1 to 10 unique document IDs, ranked by relevance. Do not add documents merely to fill slots."
   },
   "profiles": {
@@ -45,31 +43,30 @@
   "tiers": {
     "lite": {
       "capacity": 200,
-      "max_total_model_tokens": 64000,
-      "reserve_tokens": 0,
+      "max_total_model_tokens": null,
       "context_window": 65536,
-      "max_model_output_tokens": 1024,
-      "max_final_output_tokens": 1024,
-      "sample_timeout_seconds": null,
-      "max_search_turns": 12,
-      "max_tool_invocations": 24,
+      "max_model_output_tokens": null,
+      "max_final_output_tokens": null,
+      "sample_timeout_seconds": 3600,
       "max_final_repair_turns": 1,
-      "max_agent_steps": 14,
+      "max_agent_steps": null,
       "tool_result_max_bytes": 8192
     },
     "full": {
       "capacity": 1000,
-      "max_total_model_tokens": 64000,
-      "reserve_tokens": 0,
+      "max_total_model_tokens": null,
       "context_window": 65536,
-      "max_model_output_tokens": 1024,
-      "max_final_output_tokens": 1024,
-      "sample_timeout_seconds": null,
-      "max_search_turns": 12,
-      "max_tool_invocations": 24,
+      "max_model_output_tokens": null,
+      "max_final_output_tokens": null,
+      "sample_timeout_seconds": 3600,
       "max_final_repair_turns": 1,
-      "max_agent_steps": 14,
+      "max_agent_steps": null,
       "tool_result_max_bytes": 8192
     }
+  },
+  "execution_policy": {
+    "mode": "unbudgeted",
+    "max_trajectory_tokens": 1000000,
+    "sample_timeout_seconds": 3600
   }
 }

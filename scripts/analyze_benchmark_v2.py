@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select a measured budget or compare models on the same frozen test queries."""
+"""Compare frozen evaluations; budget selection is for historical reports only."""
 from __future__ import annotations
 
 import argparse
@@ -16,7 +16,7 @@ from dci_bench.results.protocol import sha256_file, write_json_atomic
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
-    budgets = sub.add_parser('select-budget')
+    budgets = sub.add_parser('select-budget', help='analyze historical budgeted runs only')
     budgets.add_argument('--reports', type=Path, nargs=3, required=True, help='32k, 64k, 96k summary paths in that order')
     budgets.add_argument('--output', type=Path, required=True)
     concurrency = sub.add_parser('compare-concurrency')
@@ -38,7 +38,7 @@ def main(argv=None):
                              for key, path in zip(keys, args.reports)}
     else:
         left, right = [json.loads(path.read_text()) for path in (args.left, args.right)]
-        for key in ('split', 'selection_sha256', 'token_budget', 'source_fingerprint', 'concurrency'):
+        for key in ('split', 'selection_sha256', 'token_budget', 'execution_policy', 'source_fingerprint', 'concurrency'):
             if left.get(key) != right.get(key):
                 raise ValueError('model comparison requires identical ' + key)
         if left['split'] != 'test' or not left['complete_scope'] or not right['complete_scope']:

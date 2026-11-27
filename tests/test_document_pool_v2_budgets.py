@@ -1,4 +1,4 @@
-"""Contract and budget checks for the additive document-pool v2 protocol."""
+"""Unbudgeted document runtime contracts over the frozen v2 candidate pools."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ if not PYTHON.exists():
     PYTHON = Path(os.environ.get("PYTHON", "python3"))
 V2_PROFILES = ("document-pool-v2-lite", "document-pool-v2-full")
 V2_FIELDS = (
-    "max_total_model_tokens", "reserve_tokens", "context_window", "max_model_output_tokens",
-    "max_final_output_tokens", "sample_timeout_seconds", "max_search_turns",
-    "max_tool_invocations", "max_final_repair_turns", "max_agent_steps", "tool_result_max_bytes",
+    "max_total_model_tokens", "context_window", "max_model_output_tokens",
+    "max_final_output_tokens", "sample_timeout_seconds", "execution_policy",
+    "max_final_repair_turns", "max_agent_steps", "tool_result_max_bytes",
 )
 
 
@@ -60,16 +60,12 @@ class DocumentPoolV2BudgetTests(unittest.TestCase):
             self.assertEqual(contract["tool_allowlist"], ["read", "bash"])
             self.assertIn("If you choose rg", contract["search_policy"]["prompt"])
             self.assertEqual(contract["search_policy"]["ripgrep_config"], "--sort=path\n")
-            policy = contract["budget_control"]
-            self.assertEqual(policy["version"], "document-pool-v2-tokenizer-finalize-v3")
-            self.assertTrue(policy["dynamic_reserve"])
-            self.assertTrue(policy["tokenizer_reserve"])
-            self.assertIn("Both read and bash are available again", policy["resume_prompt"])
-            self.assertIn("only if", policy["read_prompt"])
-            self.assertIn("Tools are disabled", policy["final_prompt"])
-            self.assertIn("Tools remain disabled", policy["final_repair_prompt"])
-            for field in ("final_prompt", "final_repair_prompt"):
-                self.assertIn("not a separate receipt for every submitted ID", policy[field])
+            self.assertNotIn("budget_control", contract)
+            self.assertNotIn("cumulative", prompts)
+            self.assertIn("Tools remain disabled", contract["repair_prompt_template"])
+            self.assertIn("not a separate receipt for every submitted ID", contract["repair_prompt_template"])
+            self.assertEqual(contract["benchmark_contract_version"], "dci-document-pool-v3-unbudgeted")
+            self.assertNotIn("max_total_model_tokens", contract["context_policy"])
 
     def test_lite_and_full_have_identical_controls_and_aliases(self):
         lite = get_tier("lite")
@@ -80,16 +76,18 @@ class DocumentPoolV2BudgetTests(unittest.TestCase):
         self.assertEqual(full["capacity"], 1000)
         for field in V2_FIELDS:
             self.assertEqual(lite[field], full[field], field)
-        self.assertEqual(lite["max_total_model_tokens"], 64000)
-        self.assertEqual(lite["reserve_tokens"], 0)
+        self.assertIsNone(lite["max_total_model_tokens"])
+        self.assertNotIn("reserve_tokens", lite)
         self.assertEqual(lite["context_window"], 65536)
-        self.assertEqual(lite["max_model_output_tokens"], 1024)
-        self.assertEqual(lite["max_final_output_tokens"], 1024)
-        self.assertIsNone(lite["sample_timeout_seconds"])
-        self.assertEqual(lite["max_search_turns"], 12)
-        self.assertEqual(lite["max_tool_invocations"], 24)
+        self.assertIsNone(lite["max_model_output_tokens"])
+        self.assertIsNone(lite["max_final_output_tokens"])
+        self.assertEqual(lite["sample_timeout_seconds"], 3600)
+        self.assertEqual(lite["execution_policy"], {
+            "mode": "unbudgeted", "max_trajectory_tokens": 1000000, "sample_timeout_seconds": 3600})
+        self.assertNotIn("max_search_turns", lite)
+        self.assertNotIn("max_tool_invocations", lite)
         self.assertEqual(lite["max_final_repair_turns"], 1)
-        self.assertEqual(lite["max_agent_steps"], 14)
+        self.assertIsNone(lite["max_agent_steps"])
         self.assertEqual(lite["tool_result_max_bytes"], 8192)
 
     def test_v2_config_is_sealed_and_v1_loader_remains_separate(self):
@@ -99,26 +97,15 @@ class DocumentPoolV2BudgetTests(unittest.TestCase):
         self.assertEqual(config["tiers"]["lite"]["capacity"], 200)
         self.assertEqual(config["tiers"]["full"]["capacity"], 1000)
 
-    def test_calibration_budgets_are_validated_and_fingerprinted(self):
-        expected = {"32000": 32000, "64000": 64000, "96000": 96000}
-        hashes = set()
-        for raw, value in expected.items():
-            resolved = python_contract("document-pool-v2-lite", raw)
-            hashes.add(resolved["sha"])
-            contract = resolved["contract"]
-            self.assertIsNone(contract['sample_timeout_seconds'])
-            self.assertEqual(contract["max_total_model_tokens"], value)
-            self.assertEqual(contract["context_policy"]["max_total_model_tokens"], value)
-            self.assertEqual(contract["candidate_pool"]["max_total_model_tokens"], value)
-            self.assertIn(f"at most {value} cumulative input plus output", contract["budget_control"]["initial_prompt"])
-        self.assertEqual(len(hashes), 3)
-        for invalid in ("0", "1", "31999", "64001", "64_000", "64000 "):
+    def test_removed_calibration_budget_cannot_silently_change_new_runs(self):
+        for invalid in ("32000", "64000", "96000", "0", "64_000"):
             environment = {**os.environ, "PYTHONPATH": str(ROOT),
                            "DCI_PROTOCOL_PROFILE": "document-pool-v2-lite",
                            "DCI_DOCUMENT_TOKEN_BUDGET": invalid}
             process = subprocess.run([str(PYTHON), "-c", "import dci_bench.protocol.contracts"],
                                      cwd=ROOT, env=environment, capture_output=True, text=True)
             self.assertNotEqual(process.returncode, 0, invalid)
+            self.assertIn("was removed", process.stderr)
         environment = {**os.environ, "PYTHONPATH": str(ROOT),
                        "DCI_PROTOCOL_PROFILE": "budgeted", "DCI_DOCUMENT_TOKEN_BUDGET": "64000"}
         process = subprocess.run([str(PYTHON), "-c", "import dci_bench.protocol.contracts"],
@@ -132,7 +119,7 @@ class DocumentPoolV2BudgetTests(unittest.TestCase):
             "console.log(JSON.stringify({sha:m.CONTRACT_SHA256, contract:m.DEFAULT_CONTRACT}));"
         )
         for profile in (*V2_PROFILES, "lite", "full"):
-            for token_budget in (None, "32000", "64000", "96000"):
+            for token_budget in (None,):
                 py = python_contract(profile, token_budget)
                 environment = {**os.environ, "DCI_PROTOCOL_PROFILE": profile}
                 environment.pop("DCI_DOCUMENT_TOKEN_BUDGET", None)

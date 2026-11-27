@@ -1,0 +1,797 @@
+{
+  "schema_version": "nlpcc2026-science-track2-feasibility-v1",
+  "audit_date": "2026-11-23",
+  "repository": "https://github.com/NLP2CT/NLPCC-2026-Task10-Science",
+  "revision": "79246231d1d7463424634ac3629c2dc56ae64de8",
+  "raw_dir": "/mnt/afs2/202611/embedding_models/dci-bench/raw_data/nlpcc2026_task10_science_20261123/79246231d1d7463424634ac3629c2dc56ae64de8",
+  "working_dir": "/mnt/afs2/202611/embedding_models/dci-bench/working/nlpcc2026_science_track2_20261123/audit_v3",
+  "decisions": {
+    "native_scientific_zh_main": "not_suitable_for_this_round_replacement",
+    "english_scientific_evidence": "conditional_candidate_requires_semantic_review_and_cross_paper_judgments",
+    "translated_zh": "supplement_only",
+    "simple_format_conversion_possible": true,
+    "simple_conversion_establishes_quality": false,
+    "benchmark_ready": false,
+    "formal_qrels_created": false,
+    "candidate_pools_constructed": false,
+    "model_evaluation_performed": false,
+    "qualified_100_to_200_query_reserve_established": false
+  },
+  "source_verification": {
+    "download_receipt": "/mnt/afs2/202611/embedding_models/dci-bench/raw_data/nlpcc2026_task10_science_20261123/79246231d1d7463424634ac3629c2dc56ae64de8/download_receipt.json",
+    "files": 35,
+    "bytes": 281184549,
+    "all_selected_files_hash_verified": true,
+    "proxy_used": false,
+    "lfs_data_files": [
+      {
+        "path": "data/traindev-track-2.jsonl",
+        "bytes": 169375515,
+        "sha256": "859aa2fb434c7a05410f3c832b5ff1527390dd40b5930bddbf73ba1fc01c993f",
+        "git_blob_sha1": "ed781b2b1f8704c2f194677b8202db3e4cc10a93",
+        "git_lfs": true,
+        "hash_verified": true,
+        "download_url": "https://media.githubusercontent.com/media/NLP2CT/NLPCC-2026-Task10-Science/79246231d1d7463424634ac3629c2dc56ae64de8/data/traindev-track-2.jsonl"
+      },
+      {
+        "path": "data/testp1-track-2.jsonl",
+        "bytes": 67640696,
+        "sha256": "860d8e7d696a09e21e77bfec86f3561e36bc010db1214ec2aaf6160a4a074b20",
+        "git_blob_sha1": "826fc7fdd36808303ed576689b7043990a44ad9b",
+        "git_lfs": true,
+        "hash_verified": true,
+        "download_url": "https://media.githubusercontent.com/media/NLP2CT/NLPCC-2026-Task10-Science/79246231d1d7463424634ac3629c2dc56ae64de8/data/testp1-track-2.jsonl"
+      },
+      {
+        "path": "data/testp2-track-2.jsonl",
+        "bytes": 44041389,
+        "sha256": "6bc0e4038cec77d01b5a9cdfd2e91edf29c7fb00d1129015736d1df58da440a3",
+        "git_blob_sha1": "aae2f6a0cb09a6c7b489c1fe3e0ec2b6193d24f6",
+        "git_lfs": true,
+        "hash_verified": true,
+        "download_url": "https://media.githubusercontent.com/media/NLP2CT/NLPCC-2026-Task10-Science/79246231d1d7463424634ac3629c2dc56ae64de8/data/testp2-track-2.jsonl"
+      }
+    ],
+    "published_named_open_data_license_found": false,
+    "license_status": "Post-competition open release promised; named data license not located in inspected repository. Underlying paper rights require separate verification.",
+    "human_annotation_process_status": "Not established by inspected public materials; do not infer no human involvement.",
+    "claim_generation_origin": "Official README describes AI-generated scientific claims; generation model, prompt and citation-span provenance not documented in inspected release."
+  },
+  "machine_audit": {
+    "schema_version": "nlpcc-science-track2-audit-v1",
+    "raw_dir": "/mnt/afs2/202611/embedding_models/dci-bench/raw_data/nlpcc2026_task10_science_20261123/79246231d1d7463424634ac3629c2dc56ae64de8",
+    "raw_revision": "79246231d1d7463424634ac3629c2dc56ae64de8",
+    "splits": {
+      "traindev": {
+        "records": 2162,
+        "field_presence": {
+          "claim_text": 2162,
+          "cited_paper_full_text": 2162,
+          "evidence_para_ids": 2162,
+          "evidence_texts": 2162,
+          "label": 2162
+        },
+        "label_counts": {
+          "Overstate": 375,
+          "Topical Match": 376,
+          "Irrelevant": 382,
+          "Supported": 1029
+        },
+        "unique_claims_whitespace_normalized": 1978,
+        "unique_paper_exact_hashes": 1290,
+        "unique_paper_text_hashes": 1289,
+        "unique_supported_claims": 845,
+        "unique_supported_seed_papers": 761,
+        "claims_with_cjk": 0,
+        "paper_records_with_cjk": 453,
+        "unique_papers_with_cjk": 268,
+        "empty_claims": 0,
+        "empty_papers": 0,
+        "claim_chars": {
+          "count": 2162,
+          "min": 57,
+          "max": 1261,
+          "mean": 292.91,
+          "p25": 207,
+          "p50": 271,
+          "p90": 452,
+          "p95": 531,
+          "p99": 692
+        },
+        "paper_chars": {
+          "count": 2162,
+          "min": 8000,
+          "max": 825364,
+          "mean": 73386.94,
+          "p25": 51003,
+          "p50": 64292,
+          "p90": 106942,
+          "p95": 137043,
+          "p99": 250182
+        },
+        "paragraph_counts": {
+          "count": 2162,
+          "min": 22,
+          "max": 2057,
+          "mean": 190.37,
+          "p25": 130,
+          "p50": 161,
+          "p90": 295,
+          "p95": 388,
+          "p99": 642
+        },
+        "evidence_count_by_label": {
+          "Overstate": {
+            "3": 114,
+            "2": 174,
+            "1": 72,
+            "4": 14,
+            "5": 1
+          },
+          "Topical Match": {
+            "1": 148,
+            "2": 198,
+            "3": 30
+          },
+          "Irrelevant": {
+            "0": 382
+          },
+          "Supported": {
+            "2": 460,
+            "3": 280,
+            "1": 232,
+            "4": 52,
+            "5": 5
+          }
+        },
+        "author_year_citations_in_claims": 2134,
+        "numeric_citations_in_claims": 0,
+        "context_dependent_opening_pattern": 156
+      },
+      "testp1": {
+        "records": 937,
+        "field_presence": {
+          "id": 937,
+          "claim_text": 937,
+          "cited_paper_full_text": 937
+        },
+        "label_counts": {
+          "<withheld>": 937
+        },
+        "unique_claims_whitespace_normalized": 898,
+        "unique_paper_exact_hashes": 595,
+        "unique_paper_text_hashes": 595,
+        "unique_supported_claims": 0,
+        "unique_supported_seed_papers": 0,
+        "claims_with_cjk": 0,
+        "paper_records_with_cjk": 74,
+        "unique_papers_with_cjk": 53,
+        "empty_claims": 0,
+        "empty_papers": 0,
+        "claim_chars": {
+          "count": 937,
+          "min": 138,
+          "max": 1600,
+          "mean": 418.88,
+          "p25": 280,
+          "p50": 342,
+          "p90": 740,
+          "p95": 878,
+          "p99": 1178
+        },
+        "paper_chars": {
+          "count": 937,
+          "min": 8763,
+          "max": 835292,
+          "mean": 69413.01,
+          "p25": 30485,
+          "p50": 46884,
+          "p90": 116852,
+          "p95": 189196,
+          "p99": 442723
+        },
+        "paragraph_counts": {
+          "count": 937,
+          "min": 9,
+          "max": 1246,
+          "mean": 128.67,
+          "p25": 53,
+          "p50": 84,
+          "p90": 237,
+          "p95": 355,
+          "p99": 839
+        },
+        "evidence_count_by_label": {},
+        "author_year_citations_in_claims": 3,
+        "numeric_citations_in_claims": 330,
+        "context_dependent_opening_pattern": 40
+      },
+      "testp2": {
+        "records": 489,
+        "field_presence": {
+          "id": 489,
+          "claim_text": 489,
+          "cited_paper_full_text": 489
+        },
+        "label_counts": {
+          "<withheld>": 489
+        },
+        "unique_claims_whitespace_normalized": 489,
+        "unique_paper_exact_hashes": 432,
+        "unique_paper_text_hashes": 427,
+        "unique_supported_claims": 0,
+        "unique_supported_seed_papers": 0,
+        "claims_with_cjk": 0,
+        "paper_records_with_cjk": 87,
+        "unique_papers_with_cjk": 79,
+        "empty_claims": 0,
+        "empty_papers": 0,
+        "claim_chars": {
+          "count": 489,
+          "min": 58,
+          "max": 558,
+          "mean": 245.82,
+          "p25": 192,
+          "p50": 241,
+          "p90": 343,
+          "p95": 388,
+          "p99": 497
+        },
+        "paper_chars": {
+          "count": 489,
+          "min": 8446,
+          "max": 881961,
+          "mean": 85630.42,
+          "p25": 49537,
+          "p50": 65573,
+          "p90": 144677,
+          "p95": 188064,
+          "p99": 424688
+        },
+        "paragraph_counts": {
+          "count": 489,
+          "min": 43,
+          "max": 2171,
+          "mean": 234.82,
+          "p25": 129,
+          "p50": 176,
+          "p90": 414,
+          "p95": 570,
+          "p99": 1094
+        },
+        "evidence_count_by_label": {},
+        "author_year_citations_in_claims": 178,
+        "numeric_citations_in_claims": 229,
+        "context_dependent_opening_pattern": 33
+      }
+    },
+    "audit_script_sha256": "13c33cb474cda83bec0f0993c54a7f7c97d9d37761db4bf06f76591f8e62396a",
+    "total_records": 3588,
+    "unique_paper_text_hashes_all_splits": 2309,
+    "unique_paper_exact_hashes_all_splits": 2317,
+    "paragraph_slots_in_text_deduplicated_papers": 412706,
+    "language_screen_all_papers": {
+      "maximum_cjk_character_fraction": 0.00508096577135654,
+      "paper_text_hashes_at_least_1_percent_cjk": 0,
+      "claims_with_cjk_all_splits": 0
+    },
+    "paper_hashes_shared_across_splits": {
+      "traindev__testp1": 0,
+      "traindev__testp2": 2,
+      "testp1__testp2": 0
+    },
+    "claim_hashes_shared_across_splits": {
+      "traindev__testp1": 0,
+      "traindev__testp2": 0,
+      "testp1__testp2": 0
+    },
+    "train_label_inventory": {
+      "Irrelevant": {
+        "unique_claims": 382,
+        "unique_paper_text_hashes": 285,
+        "empty_evidence_records": 382
+      },
+      "Overstate": {
+        "unique_claims": 375,
+        "unique_paper_text_hashes": 286,
+        "empty_evidence_records": 0
+      },
+      "Supported": {
+        "unique_claims": 845,
+        "unique_paper_text_hashes": 761,
+        "empty_evidence_records": 0
+      },
+      "Topical Match": {
+        "unique_claims": 376,
+        "unique_paper_text_hashes": 282,
+        "empty_evidence_records": 0
+      }
+    },
+    "train_repeated_claim_paper_rows": 19,
+    "train_claim_groups_with_multiple_papers": 129,
+    "train_supported_claim_groups_with_non_supported_pair": 0,
+    "train_supported_known_positive_paper_count_distribution": {
+      "1": 716,
+      "2": 102,
+      "3": 19,
+      "4": 7,
+      "5": 1
+    },
+    "train_supported_known_gold_paragraph_count_distribution": {
+      "1": 169,
+      "2": 309,
+      "3": 217,
+      "4": 80,
+      "5": 37,
+      "6": 14,
+      "7": 8,
+      "8": 5,
+      "9": 3,
+      "10": 2,
+      "13": 1
+    },
+    "train_supported_claim_features": {
+      "author_year_citation_pattern": 845,
+      "context_dependent_opening_pattern": 85
+    },
+    "paragraph_id_mentions_in_claims_by_split": {
+      "traindev": 19,
+      "testp1": 46,
+      "testp2": 5
+    },
+    "train_claims_mentioning_gold_paragraph_ids": [
+      {
+        "record_index": 39,
+        "label": "Overstate",
+        "gold_paragraph_ids_in_claim": [
+          "P15",
+          "P2"
+        ]
+      },
+      {
+        "record_index": 71,
+        "label": "Overstate",
+        "gold_paragraph_ids_in_claim": [
+          "P73",
+          "P78"
+        ]
+      },
+      {
+        "record_index": 99,
+        "label": "Overstate",
+        "gold_paragraph_ids_in_claim": [
+          "P2",
+          "P49",
+          "P79"
+        ]
+      },
+      {
+        "record_index": 124,
+        "label": "Overstate",
+        "gold_paragraph_ids_in_claim": [
+          "P12",
+          "P4"
+        ]
+      },
+      {
+        "record_index": 275,
+        "label": "Overstate",
+        "gold_paragraph_ids_in_claim": [
+          "P29",
+          "P6"
+        ]
+      },
+      {
+        "record_index": 289,
+        "label": "Overstate",
+        "gold_paragraph_ids_in_claim": [
+          "P54",
+          "P6"
+        ]
+      },
+      {
+        "record_index": 379,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P6"
+        ]
+      },
+      {
+        "record_index": 389,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P10",
+          "P19"
+        ]
+      },
+      {
+        "record_index": 399,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P5",
+          "P71"
+        ]
+      },
+      {
+        "record_index": 402,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P111",
+          "P58"
+        ]
+      },
+      {
+        "record_index": 418,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P27",
+          "P7"
+        ]
+      },
+      {
+        "record_index": 458,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P2",
+          "P3"
+        ]
+      },
+      {
+        "record_index": 500,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P9"
+        ]
+      },
+      {
+        "record_index": 506,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P17",
+          "P5"
+        ]
+      },
+      {
+        "record_index": 518,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P132"
+        ]
+      },
+      {
+        "record_index": 539,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P2",
+          "P4"
+        ]
+      },
+      {
+        "record_index": 611,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P34"
+        ]
+      },
+      {
+        "record_index": 686,
+        "label": "Topical Match",
+        "gold_paragraph_ids_in_claim": [
+          "P160",
+          "P36"
+        ]
+      }
+    ],
+    "train_label_row_ranges": {
+      "Irrelevant": {
+        "first_index": 751,
+        "last_index": 1132
+      },
+      "Overstate": {
+        "first_index": 0,
+        "last_index": 374
+      },
+      "Supported": {
+        "first_index": 1133,
+        "last_index": 2161
+      },
+      "Topical Match": {
+        "first_index": 375,
+        "last_index": 750
+      }
+    },
+    "claim_paper_pairs_with_conflicting_labels": 0,
+    "conflicting_pair_records": [],
+    "structural_issue_records": 0,
+    "structural_issues": [],
+    "paper_hash_deduplication": "SHA-256 of ordered paragraph text, whitespace normalized within paragraphs; paragraph IDs excluded. This is not bibliographic parent-paper verification.",
+    "language_screen": "CJK character counts plus stratified content review; CJK presence alone does not prove Chinese language or native origin.",
+    "limits": [
+      "An evidence paragraph supports the support-relation judgment, including non-Supported labels; it is not automatically positive evidence for the claim.",
+      "Only the provided claim-paper pair is judged; other corpus papers remain unjudged.",
+      "No expert judgments, benchmark release, candidate-pool quality claim, or model evaluation is produced."
+    ]
+  },
+  "stratified_content_review": {
+    "reviewer_type": "assistant_only_not_human_expert_adjudication",
+    "population": "traindev",
+    "seed": 42,
+    "sampling": "For each sorted label use a new random.Random(42).sample(group,10); merge and sort by zero-based record_index.",
+    "sample_size": 40,
+    "indices_by_label": {
+      "Irrelevant": [
+        763,
+        803,
+        808,
+        822,
+        865,
+        876,
+        891,
+        1078,
+        1128,
+        1130
+      ],
+      "Overstate": [
+        12,
+        52,
+        57,
+        71,
+        114,
+        125,
+        140,
+        279,
+        327,
+        346
+      ],
+      "Supported": [
+        1184,
+        1198,
+        1311,
+        1342,
+        1361,
+        1418,
+        1590,
+        1634,
+        1696,
+        1997
+      ],
+      "Topical Match": [
+        387,
+        427,
+        432,
+        446,
+        489,
+        500,
+        515,
+        654,
+        702,
+        721
+      ]
+    },
+    "observed_language": "English claims and English research-paper body text; scattered non-English examples and extraction artifacts do not establish native Chinese papers.",
+    "full_dataset_annotation_error_rate": null,
+    "findings_status": "Review flags and semantic adaptation risks, not replacement gold labels.",
+    "representative_findings": [
+      {
+        "record_index": 12,
+        "label": "Overstate",
+        "gold_para_ids": [
+          "P19",
+          "P67"
+        ],
+        "finding": "限定实验结果被扩展为所有benchmark的保证；属于有意义的过度概括判定，非正面支持。"
+      },
+      {
+        "record_index": 71,
+        "label": "Overstate",
+        "gold_para_ids": [
+          "P73",
+          "P78"
+        ],
+        "finding": "物理机器人实验被扩大到多个应用与全部任务，claim还包含本条gold段落编号。"
+      },
+      {
+        "record_index": 125,
+        "label": "Overstate",
+        "gold_para_ids": [
+          "P22",
+          "P32"
+        ],
+        "finding": "三个简单任务中的近似能量守恒被扩展成所有系统的精确守恒及稳定保证。"
+      },
+      {
+        "record_index": 387,
+        "label": "Topical Match",
+        "gold_para_ids": [
+          "P3"
+        ],
+        "finding": "gold段落直接写出GAN在困难任务成功且难以训练；存在负标签与正文支持关系冲突疑点。"
+      },
+      {
+        "record_index": 446,
+        "label": "Topical Match",
+        "gold_para_ids": [
+          "P5"
+        ],
+        "finding": "gold逐项包含同步模态迁移、同步播放、异常检测三种用途，需独立复核负标签。"
+      },
+      {
+        "record_index": 500,
+        "label": "Topical Match",
+        "gold_para_ids": [
+          "P9"
+        ],
+        "finding": "gold覆盖Fisher information合成刺激及最显著/最不显著变化，claim还写出P9。"
+      },
+      {
+        "record_index": 702,
+        "label": "Topical Match",
+        "gold_para_ids": [
+          "P4",
+          "P23",
+          "P157"
+        ],
+        "finding": "BERT结构子句获支持，但应用子句未获覆盖；需要明确citation-span判断范围。"
+      },
+      {
+        "record_index": 763,
+        "label": "Irrelevant",
+        "gold_para_ids": [],
+        "finding": "gold为空；非gold P3/P11支持MixUp插值、正则化和对抗鲁棒性的核心子句，额外条件仍待判断。"
+      },
+      {
+        "record_index": 865,
+        "label": "Irrelevant",
+        "gold_para_ids": [],
+        "finding": "gold为空；非gold P18/P19说明自回归NMT、顺序解码和beam search，不能直接当作确认无关。"
+      },
+      {
+        "record_index": 1184,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P10",
+          "P90"
+        ],
+        "finding": "复合方法列表的gold主要支持VADA/DIRT-T部分，不能自动视为整条列表获充分支持。"
+      },
+      {
+        "record_index": 1198,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P6"
+        ],
+        "finding": "子图/化学性质子句获支持，但连接由数据预先决定的更强表述需复核；依赖前文。"
+      },
+      {
+        "record_index": 1311,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P3",
+          "P8"
+        ],
+        "finding": "查询开头One reason for this依赖前文，需要恢复明确的研究对象与因果关系。"
+      },
+      {
+        "record_index": 1342,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P11",
+          "P12"
+        ],
+        "finding": "查询以For these reasons开头并列多个应用，缺少独立可判断的先行对象。"
+      },
+      {
+        "record_index": 1590,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P13"
+        ],
+        "finding": "gold提及有损源编码并指出最优rate region未知；内外界结论及代词先行项需回查。"
+      },
+      {
+        "record_index": 1634,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P3",
+          "P31",
+          "P7"
+        ],
+        "finding": "gold覆盖CNN无监督optical-flow学习，但spatial-pyramid子句的支持不明确。"
+      },
+      {
+        "record_index": 1696,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P11",
+          "P34"
+        ],
+        "finding": "liquid networks claim配P-DCM脑活动论文，需核查引用配对与具体支持跨度。"
+      },
+      {
+        "record_index": 1997,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P16"
+        ],
+        "finding": "claim同时列举蛋白序列、MSA、结构等多种表示来源，需检查所给论文支持哪个子句。"
+      }
+    ],
+    "additional_parent_checks_outside_sample": [
+      {
+        "record_index": 1497,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P46",
+          "P56"
+        ],
+        "finding": "Attention/prototype/IB composite claim paired with information bottleneck source; source supports only a portion of the overall wording."
+      },
+      {
+        "record_index": 1871,
+        "label": "Supported",
+        "gold_para_ids": [
+          "P21",
+          "P37"
+        ],
+        "finding": "Multi-task and multi-citation sentence; supplied source has narrower scope than the complete list."
+      }
+    ]
+  },
+  "original_paper_identity_spot_checks": [
+    {
+      "split": "traindev",
+      "record_index": 0,
+      "title": "Bootstrapping Neural Processes",
+      "arxiv": "https://arxiv.org/abs/2008.02956",
+      "official_pdf": "https://proceedings.neurips.cc/paper_files/paper/2020/file/492114f6915a69aa3dd005aa4233ef51-Paper.pdf",
+      "check": "Author/abstract identity matched; English paper and official PDF accessible."
+    },
+    {
+      "split": "traindev",
+      "record_index": 1,
+      "title": "Neural Tangent Kernel: Convergence and Generalization in Neural Networks",
+      "arxiv": "https://arxiv.org/abs/1806.07572",
+      "official_pdf": "https://papers.neurips.cc/paper_files/paper/2018/file/5a4be1fa34e62bb8a6ec6b91d2462f5a-Paper.pdf",
+      "check": "Author/abstract identity matched; English paper and official PDF accessible."
+    }
+  ],
+  "adaptation_effort": {
+    "format_text_ids_and_paragraph_mapping": "low",
+    "preserve_known_multi_paper_supported_relations": "low_for_mechanics_semantics_still_require_review",
+    "paper_identity_version_and_source_recovery": "moderate",
+    "claim_independence_citation_span_and_gold_review": "substantial",
+    "cross_paper_hard_negative_and_alternative_evidence_judgments": "substantial",
+    "native_chinese_main_via_translation": "cannot_satisfy_native_origin_requirement"
+  },
+  "script_sha256": {
+    "scripts/download_nlpcc_science.py": "dfa35529713da904df838e96b42054d20e68a4352b8653e6996c9ed963ec7e31",
+    "scripts/audit_nlpcc_science_track2.py": "13c33cb474cda83bec0f0993c54a7f7c97d9d37761db4bf06f76591f8e62396a"
+  },
+  "artifacts": {
+    "content_sample_seed42_10_per_label.jsonl": {
+      "path": "/mnt/afs2/202611/embedding_models/dci-bench/working/nlpcc2026_science_track2_20261123/audit_v3/content_sample_seed42_10_per_label.jsonl",
+      "bytes": 3006908,
+      "sha256": "17e4c0a441556a18cb6626d2e5cabac58a2a25432dcfa0d15090d9854e7a1d00"
+    },
+    "paper_inventory.jsonl": {
+      "path": "/mnt/afs2/202611/embedding_models/dci-bench/working/nlpcc2026_science_track2_20261123/audit_v3/paper_inventory.jsonl",
+      "bytes": 3122797,
+      "sha256": "32c0b963dbc10a0b97235aa5382943fc3dd6a3b440521d118f27b1a4eec1a2c0"
+    },
+    "record_audit.jsonl": {
+      "path": "/mnt/afs2/202611/embedding_models/dci-bench/working/nlpcc2026_science_track2_20261123/audit_v3/record_audit.jsonl",
+      "bytes": 3971034,
+      "sha256": "59999e7bc3a618fb897ee775949417d52c2e3e8b518c480fd22d9a151dc52e0c"
+    },
+    "same_claim_cross_paper_labels.json": {
+      "path": "/mnt/afs2/202611/embedding_models/dci-bench/working/nlpcc2026_science_track2_20261123/audit_v3/same_claim_cross_paper_labels.json",
+      "bytes": 3,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    "summary.json": {
+      "path": "/mnt/afs2/202611/embedding_models/dci-bench/working/nlpcc2026_science_track2_20261123/audit_v3/summary.json",
+      "bytes": 10946,
+      "sha256": "186a5b7f230fb7784c4138e786cf86fd9ebb0ae020647e66d381798e8530e977"
+    }
+  }
+}

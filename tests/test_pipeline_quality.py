@@ -15,6 +15,49 @@ from dci_bench.data.pipeline.quality import (
 )
 
 
+def test_near_duplicate_work_respects_document_limit(monkeypatch) -> None:
+    from dci_bench.data.pipeline import quality
+
+    calls = []
+
+    def shingles(text):
+        calls.append(text)
+        return {text}
+
+    monkeypatch.setattr(quality, "_shingles", shingles)
+    documents = [{"_id": f"d{index}", "text": f"body {index}"} for index in range(5)]
+    report = quality._near_duplicate_report(documents, max_docs=2)
+    assert len(calls) == 2
+    assert report["candidate_documents"] == 2
+    assert report["skipped_documents"] == 3
+
+
+def test_query_quality_exclusion_also_removes_its_judgments() -> None:
+    source = make_bundle()
+    source["documents"].append({**source["documents"][0], "_id": "duplicate"})
+    source["judgments"] = [
+        {"query_id": "q1", "doc_id": "d1", "score": 1},
+        {"query_id": "q1", "doc_id": "d2", "score": 0},
+    ]
+    cleaned, report = prepare_bundle(source)
+    assert cleaned["queries"] == []
+    assert cleaned["qrels"] == {}
+    assert cleaned["judgments"] == []
+    assert sum(row["kind"] == "judgment" for row in report["exclusions"]) == 2
+
+
+def test_resolved_query_exclusions_do_not_block_the_retained_source() -> None:
+    source = make_bundle()
+    source["documents"].append({**source["documents"][0], "_id": "duplicate"})
+    source["queries"].append({"_id": "q2", "text": "What is the capital of Germany?"})
+    source["qrels"]["q2"] = {"d2": 1}
+    cleaned, report = prepare_bundle(source)
+    assert set(cleaned["qrels"]) == {"q2"}
+    assert report["review_required"] == []
+    assert report["status"] == "pass"
+    assert any(row["reason"] == "equivalent_unlabelled_document" for row in report["exclusions"])
+
+
 def make_bundle(*, input_kind: str = "retrieval") -> dict:
     return {
         "schema_version": "dci-data-bundle-v1",

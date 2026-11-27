@@ -2,8 +2,8 @@
 """Provision a private, complete Inspect tools bundle before parallel runners.
 
 Inspect 0.3.260 injects into a fixed host path even for separate local sandboxes.
-Only its installation path constants are relocated in memory. No installed
-package, frozen solver, server-state directory or protocol is changed.
+Its installation paths and a reviewed truncation-serialization defect are
+adapted in memory. No installed package or server-state directory is changed.
 """
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ def extract_bundle(archive, destination):
 
 
 def activate(directory):
-    """Redirect existing aliases and future imports to the verified private tree."""
+    """Activate the private tools and the pinned-version bridge corrections."""
     directory = Path(directory).resolve()
     record = json.loads((directory / '_READY.json').read_text())
     if record['directory'] != str(directory) or record['inspect_version'] != '0.3.260':
@@ -86,6 +86,17 @@ def activate(directory):
     import inspect_ai
     if inspect_ai.__version__ != record['inspect_version']:
         raise ValueError('Inspect package differs from prepared tools')
+    openai = importlib.import_module('inspect_ai.model._openai')
+    original_finish_reason = openai.openai_finish_reason
+
+    def bridge_finish_reason(stop_reason):
+        # 0.3.260's serializer otherwise falls through to "stop" for this
+        # internal reason. Pi would then try to parse/repair truncated text.
+        if stop_reason == 'max_tokens':
+            return 'length'
+        return original_finish_reason(stop_reason)
+
+    openai.openai_finish_reason = bridge_finish_reason
     cli = importlib.import_module('inspect_ai.util._sandbox._cli')
     old_cli, old_dir = cli.SANDBOX_CLI, cli.SANDBOX_TOOLS_DIR
     new_cli = str(directory / 'inspect-sandbox-tools')

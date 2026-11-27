@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Small serving probe: normalized Inspect payloads must agree with vLLM usage."""
+"""Small serving probe: normalized Inspect payloads must agree with serving usage."""
 from __future__ import annotations
 
 import argparse
@@ -37,6 +37,8 @@ async def probe(base_url: str, model: str, output: Path) -> dict:
                                       {"role": "user", "content": "Repair the JSON; no tools."}], [])]:
         raw = {"messages": deepcopy(messages), "tools": offered,
                "chat_template_kwargs": {"enable_thinking": False}}
+        if offered:
+            raw["tool_choice"] = {"type": "function", "function": {"name": "read"}} if name == "read" else "auto"
         payload = await normalize_request(raw, model)
         tokenize_url = base_url.rstrip("/").removesuffix("/v1") + "/tokenize"
         with urlopen(Request(tokenize_url, data=json.dumps(payload).encode(),
@@ -45,8 +47,6 @@ async def probe(base_url: str, model: str, output: Path) -> dict:
         payload.pop("add_special_tokens")
         payload.pop("add_generation_prompt")
         payload.update(max_tokens=64, temperature=0, seed=0, parallel_tool_calls=False)
-        if offered:
-            payload["tool_choice"] = {"type": "function", "function": {"name": "read"}} if name == "read" else "auto"
         with urlopen(Request(base_url.rstrip("/") + "/chat/completions", data=json.dumps(payload).encode(),
                              headers={"Content-Type": "application/json"}), timeout=120) as response:
             usage = json.load(response)["usage"]

@@ -38,3 +38,12 @@ sglang/
 # Frozen executable bundles (maintained source lives in scripts/ and dci_bench/)
 /releases/*
 !/releases/README.md
+
+
+# api-key
+configs/neuclir_zh_authoring.env.example
+docs/neuclir_zh_authoring_pipeline_20261119.md
+
+# docs
+docs/encyclopedia_preparation_history_20261123/metadata-before-review-state-fix.tar.gz
+docs/project-progress-20261028/history/

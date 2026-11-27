@@ -45,6 +45,8 @@ TASK_INDEX_SCHEMA_VERSION: Final[str] = TASK_INDEX_SCHEMA
 DEFAULT_METRIC_KS: Final[tuple[int, ...]] = (1, 3, 5, 10, 20)
 METRIC_FAMILIES: Final[tuple[str, ...]] = ("recall", "f1", "ndcg")
 DEFAULT_MAX_TOTAL_MODEL_TOKENS: Final[int] = 128_000
+UNBUDGETED_BENCHMARK_CONTRACT_VERSION: Final[str] = "dci-document-pool-v3-unbudgeted"
+TRAJECTORY_TOKEN_METHOD: Final[str] = "final_request_input_plus_output"
 
 # These are intentionally a superset of statuses emitted by the current Pi
 # runner.  Unknown status strings remain valid for forward-compatible readers,
@@ -347,6 +349,12 @@ def _require_number(value: Any, name: str, *, nonnegative: bool = False) -> floa
     return value
 
 
+def _require_nonnegative_integer(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ResultValidationError(f"{name} must be a nonnegative integer")
+    return value
+
+
 def normalize_metric_ks(metric_ks: Sequence[int] | None = None) -> tuple[int, ...]:
     values = DEFAULT_METRIC_KS if metric_ks is None else tuple(metric_ks)
     if not values:
@@ -624,6 +632,8 @@ def build_sample_result(
     status: str = "success",
     failure: Mapping[str, Any] | None = None,
     usage: Mapping[str, Any] | None = None,
+    trajectory_tokens: int | None = None,
+    trajectory_token_method: str | None = None,
     timing: Mapping[str, Any] | None = None,
     execution: Mapping[str, Any] | None = None,
     security: Mapping[str, Any] | None = None,
@@ -652,6 +662,14 @@ def build_sample_result(
     if len(set(doc_ids)) != len(doc_ids):
         raise ResultValidationError("ranked_doc_ids must not contain duplicates")
     normalized_metrics = _normalize_metrics(metrics, ks)
+    if trajectory_tokens is not None:
+        trajectory_tokens = _require_nonnegative_integer(trajectory_tokens, "trajectory_tokens")
+        if trajectory_token_method != TRAJECTORY_TOKEN_METHOD:
+            raise ResultValidationError(
+                "trajectory_token_method must identify the canonical trajectory token method"
+            )
+    elif trajectory_token_method is not None:
+        raise ResultValidationError("trajectory_token_method requires trajectory_tokens")
     if not valid_output:
         doc_ids = []
         normalized_metrics = {name: 0.0 for name in metric_names(ks)}
@@ -669,6 +687,8 @@ def build_sample_result(
         "metric_ks": list(ks),
         "metrics": normalized_metrics,
         "usage": normalize_usage(usage),
+        "trajectory_tokens": trajectory_tokens,
+        "trajectory_token_method": trajectory_token_method,
         "timing": normalize_timing(timing),
         "execution": normalize_execution(execution),
         "security": _normalize_security(security),
@@ -758,14 +778,31 @@ def validate_sample_result(value: Mapping[str, Any]) -> bool:
         raise ResultValidationError("ranked_doc_ids must not contain duplicates")
     _normalize_metrics(source.get("metrics"), ks, fill_missing=False)
     _validate_usage(source.get("usage"))
+    trajectory_tokens = source.get("trajectory_tokens")
+    trajectory_token_method = source.get("trajectory_token_method")
+    if trajectory_tokens is not None:
+        _require_nonnegative_integer(trajectory_tokens, "trajectory_tokens")
+        if trajectory_token_method != TRAJECTORY_TOKEN_METHOD:
+            raise ResultValidationError(
+                "trajectory_token_method must identify the canonical trajectory token method"
+            )
+    elif trajectory_token_method is not None:
+        raise ResultValidationError("trajectory_token_method requires trajectory_tokens")
     _validate_timing(source.get("timing"))
     if valid:
         usage = _require_mapping(source.get("usage"), "usage")
-        if usage.get("available") is not True:
+        provenance = _require_mapping(source.get("provenance"), "provenance")
+        execution_policy = provenance.get("execution_policy")
+        allow_unavailable_usage = (
+            isinstance(execution_policy, Mapping)
+            and execution_policy.get("mode") == "unbudgeted"
+        )
+        if usage.get("available") is not True and not allow_unavailable_usage:
             raise ResultValidationError("successful sample requires usage.available=true")
-        for name in ("input_tokens", "output_tokens", "total_tokens"):
-            if usage.get(name) is None:
-                raise ResultValidationError(f"successful sample requires usage.{name}")
+        if usage.get("available") is True:
+            for name in ("input_tokens", "output_tokens", "total_tokens"):
+                if usage.get(name) is None:
+                    raise ResultValidationError(f"successful sample requires usage.{name}")
         timing = _require_mapping(source.get("timing"), "timing")
         for name in ("started_at", "ended_at", "wall_time_seconds", "working_time_seconds"):
             if timing.get(name) is None:
@@ -863,6 +900,18 @@ def _availability_stats(values: Sequence[Any]) -> dict[str, Any]:
         "p95": stats["p95"],
         "max": stats["max"],
     }
+
+
+def _trajectory_method(samples: Sequence[Mapping[str, Any]]) -> str | None:
+    methods = {
+        sample.get("trajectory_token_method")
+        for sample in samples
+        if sample.get("trajectory_tokens") is not None
+    }
+    methods.discard(None)
+    if len(methods) > 1:
+        raise ResultValidationError("samples use inconsistent trajectory token methods")
+    return next(iter(methods), None)
 
 
 def _sample_metric(sample: Mapping[str, Any], metric_name: str) -> float:
@@ -974,6 +1023,10 @@ def build_task_result(
         name: _availability_stats([sample["timing"].get(name) for sample in sample_list])
         for name in timing_fields
     }
+    trajectory_tokens = _availability_stats(
+        [sample.get("trajectory_tokens") for sample in sample_list]
+    )
+    trajectory_token_method = _trajectory_method(sample_list)
     if evaluation_elapsed_seconds is not None:
         evaluation_elapsed_seconds = float(
             _require_number(evaluation_elapsed_seconds, "evaluation_elapsed_seconds", nonnegative=True)
@@ -1005,6 +1058,8 @@ def build_task_result(
                 ),
                 "sha256": sample.get("artifacts", {}).get("trace", {}).get("sha256"),
             },
+            "trajectory_tokens": sample.get("trajectory_tokens"),
+            "trajectory_token_method": sample.get("trajectory_token_method"),
         }
         for sample in sample_list
     ]
@@ -1033,6 +1088,8 @@ def build_task_result(
         "failure_rate": failure_rate,
         "metrics": {"macro": metric_macro, "valid_only": metric_valid_only},
         "usage": usage_stats,
+        "trajectory_tokens": trajectory_tokens,
+        "trajectory_token_method": trajectory_token_method,
         "timing": {
             **timing_stats,
             "evaluation_elapsed_seconds": evaluation_elapsed_seconds,
@@ -1116,6 +1173,16 @@ def validate_task_result(value: Mapping[str, Any]) -> bool:
     usage = _require_mapping(source.get("usage"), "usage")
     for name in ("input_tokens", "output_tokens", "total_tokens", "cache_read_tokens", "cache_write_tokens"):
         _validate_stat(usage.get(name), availability=True, name=f"usage.{name}")
+    if "trajectory_tokens" in source:
+        _validate_stat(source.get("trajectory_tokens"), availability=True, name="trajectory_tokens")
+        trajectory_method = source.get("trajectory_token_method")
+        if trajectory_method is not None:
+            if trajectory_method != TRAJECTORY_TOKEN_METHOD:
+                raise ResultValidationError(
+                    "trajectory_token_method must identify the canonical trajectory token method"
+                )
+        elif source["trajectory_tokens"].get("available_count", 0) > 0:
+            raise ResultValidationError("trajectory_token_method is required when trajectory tokens are available")
     timing = _require_mapping(source.get("timing"), "timing")
     for name in ("wall_time_seconds", "working_time_seconds"):
         _validate_stat(timing.get(name), availability=True, name=f"timing.{name}")
@@ -1139,6 +1206,18 @@ def validate_task_result(value: Mapping[str, Any]) -> bool:
         _require_string(sample_map.get("query_id"), f"samples[{index}].query_id")
         _require_string(sample_map.get("status"), f"samples[{index}].status")
         _require_bool(sample_map.get("valid_output"), f"samples[{index}].valid_output")
+        if "trajectory_tokens" in sample_map:
+            token_value = sample_map.get("trajectory_tokens")
+            if token_value is not None:
+                _require_nonnegative_integer(token_value, f"samples[{index}].trajectory_tokens")
+                if sample_map.get("trajectory_token_method") != TRAJECTORY_TOKEN_METHOD:
+                    raise ResultValidationError(
+                        f"samples[{index}].trajectory_token_method is invalid"
+                    )
+            elif sample_map.get("trajectory_token_method") is not None:
+                raise ResultValidationError(
+                    f"samples[{index}].trajectory_token_method requires trajectory_tokens"
+                )
         result_ref = _require_mapping(sample_map.get("result"), f"samples[{index}].result")
         result_path = _require_string(result_ref.get("path"), f"samples[{index}].result.path")
         if Path(result_path).is_absolute() or ".." in Path(result_path).parts:
@@ -1214,7 +1293,20 @@ def _uses_v3_fingerprint(benchmark_contract: Mapping[str, Any] | str | None) -> 
         version = benchmark_contract.get("benchmark_contract_version")
     else:
         version = benchmark_contract
-    return version in {_V3_FINGERPRINT_CONTRACT, "dci-mvp-v3.1-pilot"}
+    return version in {
+        _V3_FINGERPRINT_CONTRACT,
+        "dci-mvp-v3.1-pilot",
+        UNBUDGETED_BENCHMARK_CONTRACT_VERSION,
+    }
+
+
+def _is_unbudgeted_contract(benchmark_contract: Mapping[str, Any] | str | None) -> bool:
+    if isinstance(benchmark_contract, Mapping):
+        if benchmark_contract.get("benchmark_contract_version") == UNBUDGETED_BENCHMARK_CONTRACT_VERSION:
+            return True
+        policy = benchmark_contract.get("execution_policy")
+        return isinstance(policy, Mapping) and policy.get("mode") == "unbudgeted"
+    return benchmark_contract == UNBUDGETED_BENCHMARK_CONTRACT_VERSION
 
 
 def compute_run_fingerprint(
@@ -1298,7 +1390,8 @@ def build_run_manifest(
     status: str = "running",
     created_at: str | None = None,
     run_fingerprint: str | None = None,
-    max_total_model_tokens: int = DEFAULT_MAX_TOTAL_MODEL_TOKENS,
+    max_total_model_tokens: int | None = DEFAULT_MAX_TOTAL_MODEL_TOKENS,
+    execution_policy: Mapping[str, Any] | None = None,
     max_concurrency: int | None = None,
 ) -> dict[str, Any]:
     run_id = _require_string(run_id, "run_id")
@@ -1338,9 +1431,30 @@ def build_run_manifest(
             raise ResultValidationError("supplied run_fingerprint does not match reproducibility inputs")
     else:
         run_fingerprint = computed_fingerprint
-    max_total_model_tokens = int(
-        _require_number(max_total_model_tokens, "max_total_model_tokens", nonnegative=True)
+    unbudgeted = _is_unbudgeted_contract(benchmark_contract)
+    contract_policy = (
+        benchmark_contract.get("execution_policy")
+        if isinstance(benchmark_contract, Mapping)
+        else None
     )
+    if execution_policy is None and isinstance(contract_policy, Mapping):
+        execution_policy = contract_policy
+    if unbudgeted:
+        if max_total_model_tokens is not None:
+            raise ResultValidationError(
+                "unbudgeted run manifests must set max_total_model_tokens to null"
+            )
+        if not isinstance(execution_policy, Mapping):
+            raise ResultValidationError("unbudgeted run manifests require execution_policy")
+        execution_policy = dict(execution_policy)
+        if execution_policy.get("mode") != "unbudgeted":
+            raise ResultValidationError("execution_policy.mode must be unbudgeted")
+    elif execution_policy is not None:
+        raise ResultValidationError("execution_policy is only valid for unbudgeted manifests")
+    if max_total_model_tokens is not None:
+        max_total_model_tokens = _require_nonnegative_integer(
+            max_total_model_tokens, "max_total_model_tokens"
+        )
     manifest = {
         "schema_version": RUN_MANIFEST_SCHEMA,
         "run_id": run_id,
@@ -1358,6 +1472,8 @@ def build_run_manifest(
         "code": code_info,
         "budgets": {"max_total_model_tokens": max_total_model_tokens},
     }
+    if execution_policy is not None:
+        manifest["execution_policy"] = dict(execution_policy)
     validate_run_manifest(manifest)
     return manifest
 
@@ -1389,8 +1505,27 @@ def validate_run_manifest(value: Mapping[str, Any]) -> bool:
     )
     if source.get("run_fingerprint") != expected_fingerprint:
         raise ResultValidationError("run_fingerprint does not match manifest reproducibility inputs")
+    unbudgeted = _is_unbudgeted_contract(source.get("benchmark_contract"))
     budgets = _require_mapping(source.get("budgets"), "budgets")
-    _require_number(budgets.get("max_total_model_tokens"), "budgets.max_total_model_tokens", nonnegative=True)
+    max_total_model_tokens = budgets.get("max_total_model_tokens")
+    if unbudgeted:
+        if max_total_model_tokens is not None:
+            raise ResultValidationError(
+                "unbudgeted run manifests must set max_total_model_tokens to null"
+            )
+        policy = _require_mapping(source.get("execution_policy"), "execution_policy")
+        if policy.get("mode") != "unbudgeted":
+            raise ResultValidationError("execution_policy.mode must be unbudgeted")
+        contract = source.get("benchmark_contract")
+        contract_policy = contract.get("execution_policy") if isinstance(contract, Mapping) else None
+        if isinstance(contract_policy, Mapping) and dict(policy) != dict(contract_policy):
+            raise ResultValidationError("manifest execution_policy differs from benchmark contract")
+    else:
+        if "execution_policy" in source:
+            raise ResultValidationError("budgeted run manifests cannot declare execution_policy")
+        if max_total_model_tokens is None:
+            raise ResultValidationError("budgeted run manifests require max_total_model_tokens")
+        _require_nonnegative_integer(max_total_model_tokens, "budgets.max_total_model_tokens")
     validate_json_schema(source, RUN_MANIFEST_SCHEMA)
     return True
 
@@ -1742,6 +1877,16 @@ def validate_trajectory(value: Mapping[str, Any]) -> bool:
     events = source.get("events")
     if not isinstance(events, list):
         raise ResultValidationError("trajectory.events must be an array")
+    trajectory_tokens = source.get("trajectory_tokens")
+    trajectory_token_method = source.get("trajectory_token_method")
+    if trajectory_tokens is not None:
+        _require_nonnegative_integer(trajectory_tokens, "trajectory.trajectory_tokens")
+        if trajectory_token_method != TRAJECTORY_TOKEN_METHOD:
+            raise ResultValidationError(
+                "trajectory.trajectory_token_method must identify the canonical method"
+            )
+    elif trajectory_token_method is not None:
+        raise ResultValidationError("trajectory_token_method requires trajectory_tokens")
     validate_json_schema(source, TRAJECTORY_SCHEMA)
     return True
 
@@ -1754,6 +1899,8 @@ def build_trajectory(
     events: Sequence[Mapping[str, Any]],
     started_at: str | None = None,
     ended_at: str | None = None,
+    trajectory_tokens: int | None = None,
+    trajectory_token_method: str | None = None,
 ) -> dict[str, Any]:
     trajectory = {
         "schema_version": TRAJECTORY_SCHEMA,
@@ -1763,6 +1910,8 @@ def build_trajectory(
         "started_at": started_at,
         "ended_at": ended_at,
         "events": list(events),
+        "trajectory_tokens": trajectory_tokens,
+        "trajectory_token_method": trajectory_token_method,
     }
     validate_trajectory(trajectory)
     return trajectory
@@ -1773,6 +1922,8 @@ __all__ = [
     "DEFAULT_METRIC_KS",
     "FAILURE_KINDS",
     "METRIC_FAMILIES",
+    "TRAJECTORY_TOKEN_METHOD",
+    "UNBUDGETED_BENCHMARK_CONTRACT_VERSION",
     "ResultIntegrityError",
     "ResultValidationError",
     "RUN_MANIFEST_SCHEMA",

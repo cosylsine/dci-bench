@@ -1,0 +1,1277 @@
+{
+  "candidate_pools_ready": false,
+  "config_sha256": "1d8eb62ac49db19fe03928be410a799e4f963124e05e7874c940579e77fb4b45",
+  "download_port_17897_used": false,
+  "download_proxy_used": false,
+  "frozen_suite_ready": false,
+  "human_annotation_provenance": true,
+  "limitations": [
+    "MuSiQue is a pinned third-party mirror; unavailable official Drive ZIP was not byte-compared",
+    "MuSiQue corpus is the union of dev candidate paragraphs, not full Wikipedia",
+    "HotpotQA cross-validation covers supporting titles/documents; native sentence IDs are preserved, but sentence offsets were not verified",
+    "Only explicit MIRACL zero judgments are human negatives; other unlabelled candidates remain unjudged",
+    "Global semantic near-duplicate review was not performed"
+  ],
+  "model_calls": 0,
+  "output": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/encyclopedia_20261123_v1",
+  "pending_stage": "Retrieve and validate nested Lite200/Full1000 pools before a new versioned frozen suite",
+  "preparation_script_sha256": "c9d6e7151650dca0fa6b41e87d912d006ce8473584b3958dfc77d9c362702b11",
+  "query_surface_audit": {
+    "cross_dev_test_groups": [],
+    "cross_source_duplicate_groups": 0,
+    "duplicate_groups": [
+      [
+        {
+          "query_id": "4hop1__436202_378185_282674_759393",
+          "selected_roles": [],
+          "source_id": "encyclopedia_musique_ans_dev",
+          "text": "What is the seat of the county sharing a border with the county in which J.P. Hayes was born?"
+        },
+        {
+          "query_id": "4hop1__436202_765799_282674_759393",
+          "selected_roles": [],
+          "source_id": "encyclopedia_musique_ans_dev",
+          "text": "What is the seat of the county sharing a border with the county in which J. P. Hayes was born?"
+        }
+      ]
+    ],
+    "method": "NFKC, casefold, Unicode word-token sequence; surface candidates only, not semantic adjudication"
+  },
+  "raw_root": "/mnt/afs2/202611/embedding_models/dci-bench/raw_data",
+  "retained_qrels_never_truncated": true,
+  "sampling_preview_sha256": "50e19920e78f023f618f0b3e532f0de5416056d3d305f9dd5f82a172e847a2bf",
+  "schema_version": "dci-encyclopedia-source-preparation-v1",
+  "sources": [
+    {
+      "all_retained_native_positives_preserved": true,
+      "bundle_sha256": "a09a87d3a0b07e857b2865bb9a1d7c2e80ab59aca2400d5ab4dbbe7a3861c558",
+      "candidate_pools_ready": false,
+      "completion_sha256": "1f57e40250551e143b86fa2c317a1f54469dc08ee14404fa0ff91f12a4561dcb",
+      "corpus_scope": "complete MIRACL v1.0 Chinese corpus; 2022-03-01 Wikipedia snapshot",
+      "documents": 4934368,
+      "frozen_suite_ready": false,
+      "license": "Apache-2.0 dataset metadata; Wikipedia source text attribution and share-alike terms retained",
+      "model_calls": 0,
+      "positive_count_distribution": {
+        "1": 148,
+        "10": 2,
+        "2": 78,
+        "3": 75,
+        "4": 33,
+        "5": 26,
+        "6": 15,
+        "7": 8
+      },
+      "positive_pairs": 957,
+      "preparation": {
+        "explicit_judgments": 3928,
+        "explicit_negative_judgments": 2934,
+        "original_positive_pairs": 994,
+        "query_exclusions": [
+          {
+            "dedup_group": "query-text-562dc437957e55601db273cb",
+            "excluded_before_sampling": true,
+            "query_id": "168471#0",
+            "reason": "duplicate_query_conflicting_qrels"
+          },
+          {
+            "dedup_group": "query-text-562dc437957e55601db273cb",
+            "excluded_before_sampling": true,
+            "query_id": "6743551#0",
+            "reason": "duplicate_query_conflicting_qrels"
+          },
+          {
+            "canonical_query_id": "154940#0",
+            "dedup_group": "query-text-fec112923edc63a9c8d21ed2",
+            "excluded_before_sampling": true,
+            "query_id": "3291910#0",
+            "reason": "duplicate_query_text"
+          },
+          {
+            "dedup_group": "query-text-806c5748c0a43243b48340aa",
+            "excluded_before_sampling": true,
+            "query_id": "1533302#0",
+            "reason": "duplicate_query_conflicting_qrels"
+          },
+          {
+            "dedup_group": "query-text-806c5748c0a43243b48340aa",
+            "excluded_before_sampling": true,
+            "query_id": "288698#0",
+            "reason": "duplicate_query_conflicting_qrels"
+          }
+        ],
+        "raw_documents": 4934368,
+        "raw_queries": 393
+      },
+      "qrels_semantics": "Official native-speaker binary passage relevance; explicit zero judgments retained separately",
+      "quality_exclusions": [
+        {
+          "details": {
+            "document_ids": [
+              "3513630#4"
+            ]
+          },
+          "id": "5286118#0",
+          "kind": "query",
+          "path": "qrels.5286118#0",
+          "reason": "equivalent_unlabelled_document"
+        },
+        {
+          "details": {
+            "document_ids": [
+              "999#21"
+            ]
+          },
+          "id": "6947878#0",
+          "kind": "query",
+          "path": "qrels.6947878#0",
+          "reason": "equivalent_unlabelled_document"
+        },
+        {
+          "details": {
+            "document_ids": [
+              "732750#36"
+            ]
+          },
+          "id": "121624#0",
+          "kind": "query",
+          "path": "qrels.121624#0",
+          "reason": "equivalent_unlabelled_document"
+        },
+        {
+          "details": {
+            "document_id": "690#119",
+            "query_id": "121624#0"
+          },
+          "id": 270,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "471631#12",
+            "query_id": "121624#0"
+          },
+          "id": 271,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "274728#0",
+            "query_id": "121624#0"
+          },
+          "id": 272,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "274728#9",
+            "query_id": "121624#0"
+          },
+          "id": 273,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "271#97",
+            "query_id": "121624#0"
+          },
+          "id": 274,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "274728#70",
+            "query_id": "121624#0"
+          },
+          "id": 275,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "274728#10",
+            "query_id": "121624#0"
+          },
+          "id": 276,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "274728#2",
+            "query_id": "121624#0"
+          },
+          "id": 277,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "274728#62",
+            "query_id": "121624#0"
+          },
+          "id": 278,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "274728#4",
+            "query_id": "121624#0"
+          },
+          "id": 279,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "52776#34",
+            "query_id": "5286118#0"
+          },
+          "id": 1970,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "6885130#6",
+            "query_id": "5286118#0"
+          },
+          "id": 1971,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "5501891#6",
+            "query_id": "5286118#0"
+          },
+          "id": 1972,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "6885130#5",
+            "query_id": "5286118#0"
+          },
+          "id": 1973,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "6885130#7",
+            "query_id": "5286118#0"
+          },
+          "id": 1974,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "3513630#6",
+            "query_id": "5286118#0"
+          },
+          "id": 1975,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "6885130#2",
+            "query_id": "5286118#0"
+          },
+          "id": 1976,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "6885130#0",
+            "query_id": "5286118#0"
+          },
+          "id": 1977,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "6885130#4",
+            "query_id": "5286118#0"
+          },
+          "id": 1978,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "6885130#8",
+            "query_id": "5286118#0"
+          },
+          "id": 1979,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "7658#5",
+            "query_id": "6947878#0"
+          },
+          "id": 2878,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "3366882#1",
+            "query_id": "6947878#0"
+          },
+          "id": 2879,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "9939#2",
+            "query_id": "6947878#0"
+          },
+          "id": 2880,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "359#19",
+            "query_id": "6947878#0"
+          },
+          "id": 2881,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "7658#0",
+            "query_id": "6947878#0"
+          },
+          "id": 2882,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "1545798#1",
+            "query_id": "6947878#0"
+          },
+          "id": 2883,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "9801#31",
+            "query_id": "6947878#0"
+          },
+          "id": 2884,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "7056133#2",
+            "query_id": "6947878#0"
+          },
+          "id": 2885,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "83158#0",
+            "query_id": "6947878#0"
+          },
+          "id": 2886,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "7658#6",
+            "query_id": "6947878#0"
+          },
+          "id": 2887,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        }
+      ],
+      "queries": 385,
+      "raw_manifest_sha256": "0e73834a41cdf1a88cbb75c4b7821ed0982659854ca733edb8577087cbe28e7d",
+      "raw_snapshot": "/mnt/afs2/202611/embedding_models/dci-bench/raw_data/encyclopedia_miracl_zh_dev/8a2a2034dc52efae273fa4a7ce33334937e60b9aa94b711203ea1a01f760589d",
+      "release": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/encyclopedia_20261123_v1/releases/encyclopedia_miracl_zh_dev",
+      "selected_queries": {
+        "dev": 10,
+        "smoke": 1,
+        "test": 50
+      },
+      "source_id": "encyclopedia_miracl_zh_dev",
+      "source_revision": "5be20db9509754dadad47689368639fcec739c00",
+      "state": "labels_ready"
+    },
+    {
+      "all_retained_native_positives_preserved": true,
+      "bundle_sha256": "27d6a4e78fd2386d45504add06fe8026de3977fe5119c0b942edba8ee49c38d2",
+      "candidate_pools_ready": false,
+      "completion_sha256": "7a452b8596272ed74969d23e93024bc7f651cfdb407878d21a595c2db24f20e7",
+      "corpus_scope": "derived union of all candidate paragraphs in MuSiQue-Ans dev; not full Wikipedia retrieval",
+      "documents": 21100,
+      "frozen_suite_ready": false,
+      "license": "CC-BY-4.0 (MuSiQue official dataset); Wikipedia source text terms retained",
+      "model_calls": 0,
+      "positive_count_distribution": {
+        "2": 1248,
+        "3": 757,
+        "4": 405
+      },
+      "positive_pairs": 6387,
+      "preparation": {
+        "hop_distribution": {
+          "2": 1252,
+          "3": 760,
+          "4": 405
+        },
+        "original_positive_pairs": 6404,
+        "paragraph_occurrences": 48315,
+        "query_exclusions": [
+          {
+            "canonical_query_id": "3hop2__326964_851134_7713",
+            "dedup_group": "query-text-8ac57278323238caea9d5401",
+            "excluded_before_sampling": true,
+            "query_id": "3hop2__851134_326964_7713",
+            "reason": "duplicate_query_text"
+          },
+          {
+            "canonical_query_id": "2hop__144150_82341",
+            "dedup_group": "query-text-e8ec1daa6e5fdc464c429345",
+            "excluded_before_sampling": true,
+            "query_id": "2hop__444265_82341",
+            "reason": "duplicate_query_text"
+          },
+          {
+            "canonical_query_id": "3hop2__125104_127483_10557",
+            "dedup_group": "query-text-82367efb0c9a70dc0817a513",
+            "excluded_before_sampling": true,
+            "query_id": "3hop2__127483_125104_10557",
+            "reason": "duplicate_query_text"
+          },
+          {
+            "canonical_query_id": "3hop1__46571_87694_64412",
+            "dedup_group": "query-text-4044ada5ad60a8df3296a0a3",
+            "excluded_before_sampling": true,
+            "query_id": "3hop1__64957_87694_64412",
+            "reason": "duplicate_query_text"
+          },
+          {
+            "canonical_query_id": "2hop__48033_90973",
+            "dedup_group": "query-text-8119804bcafa01b3ebba40e0",
+            "excluded_before_sampling": true,
+            "query_id": "2hop__64175_90973",
+            "reason": "duplicate_query_text"
+          },
+          {
+            "dedup_group": "query-text-0af4c13505184dc7dae1684e",
+            "excluded_before_sampling": true,
+            "query_id": "2hop__683203_72813",
+            "reason": "duplicate_query_conflicting_qrels"
+          },
+          {
+            "dedup_group": "query-text-0af4c13505184dc7dae1684e",
+            "excluded_before_sampling": true,
+            "query_id": "2hop__808562_72813",
+            "reason": "duplicate_query_conflicting_qrels"
+          }
+        ],
+        "raw_documents": 21100,
+        "raw_queries": 2417,
+        "titles_with_multiple_text_versions": 1090
+      },
+      "qrels_semantics": "Every supporting paragraph in the complete native 2/3/4-hop chain, deduplicated only by exact title and text identity",
+      "quality_exclusions": [],
+      "queries": 2410,
+      "raw_manifest_sha256": "0b332a6c346ef3a63671c10968678bb62f79c13313ebd1915650ef68556fc099",
+      "raw_snapshot": "/mnt/afs2/202611/embedding_models/dci-bench/raw_data/encyclopedia_musique_ans_dev/a51ebc974af7943bbeaecf765ef8588280b8ff8998d06cdfdaf04c983e50d92d",
+      "release": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/encyclopedia_20261123_v1/releases/encyclopedia_musique_ans_dev",
+      "selected_queries": {
+        "dev": 10,
+        "smoke": 1,
+        "test": 50
+      },
+      "source_id": "encyclopedia_musique_ans_dev",
+      "source_revision": "c8f4f8c9465fb69d31a8eae894c3fd509c4ca321",
+      "state": "labels_ready"
+    },
+    {
+      "all_retained_native_positives_preserved": true,
+      "bundle_sha256": "473ac616f6614310df6a51e193a1494ff62e95ca74776960e0e227475f5efd36",
+      "candidate_pools_ready": false,
+      "completion_sha256": "dba5764afc75ebd53af959e9a86fd0b0243a4158284853a5da3c7d5e9b0bc349",
+      "corpus_scope": "complete fixed BEIR HotpotQA Wikipedia passage corpus; not a union of dev contexts",
+      "documents": 5233235,
+      "frozen_suite_ready": false,
+      "license": "CC-BY-SA-4.0",
+      "model_calls": 0,
+      "positive_count_distribution": {
+        "2": 7400
+      },
+      "positive_pairs": 14800,
+      "preparation": {
+        "BEIR_questions_differing_only_in_outer_whitespace": 504,
+        "official_support_title_sets_verified": 7405,
+        "original_positive_pairs": 14810,
+        "query_exclusions": [],
+        "question_types": {
+          "bridge": 5918,
+          "comparison": 1487
+        },
+        "raw_documents": 5233329,
+        "raw_queries": 7405
+      },
+      "qrels_semantics": "Official BEIR binary supporting-document qrels; all support-title sets cross-checked against original HotpotQA fullwiki dev",
+      "quality_exclusions": [
+        {
+          "id": "205615",
+          "kind": "document",
+          "path": "documents[104163].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "491493",
+          "kind": "document",
+          "path": "documents[189380].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "651450",
+          "kind": "document",
+          "path": "documents[231462].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "1086109",
+          "kind": "document",
+          "path": "documents[324954].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "1300256",
+          "kind": "document",
+          "path": "documents[371409].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "1427762",
+          "kind": "document",
+          "path": "documents[395062].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "3752596",
+          "kind": "document",
+          "path": "documents[786137].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "4085979",
+          "kind": "document",
+          "path": "documents[828283].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "4245519",
+          "kind": "document",
+          "path": "documents[849939].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "4359001",
+          "kind": "document",
+          "path": "documents[864605].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "4485940",
+          "kind": "document",
+          "path": "documents[881535].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "5239933",
+          "kind": "document",
+          "path": "documents[969250].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "5795557",
+          "kind": "document",
+          "path": "documents[1034466].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "5813065",
+          "kind": "document",
+          "path": "documents[1038530].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "6123974",
+          "kind": "document",
+          "path": "documents[1078089].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "8424749",
+          "kind": "document",
+          "path": "documents[1303915].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "9962936",
+          "kind": "document",
+          "path": "documents[1434239].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "9965882",
+          "kind": "document",
+          "path": "documents[1434428].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "9965993",
+          "kind": "document",
+          "path": "documents[1434440].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "9967281",
+          "kind": "document",
+          "path": "documents[1434517].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "10158121",
+          "kind": "document",
+          "path": "documents[1450469].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "10186388",
+          "kind": "document",
+          "path": "documents[1452711].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "12547057",
+          "kind": "document",
+          "path": "documents[1665544].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "13163091",
+          "kind": "document",
+          "path": "documents[1737440].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "13189073",
+          "kind": "document",
+          "path": "documents[1741060].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "13802820",
+          "kind": "document",
+          "path": "documents[1794149].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "14075728",
+          "kind": "document",
+          "path": "documents[1816205].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "15605820",
+          "kind": "document",
+          "path": "documents[1952132].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "15680703",
+          "kind": "document",
+          "path": "documents[1958727].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "16827874",
+          "kind": "document",
+          "path": "documents[2049276].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "17813938",
+          "kind": "document",
+          "path": "documents[2124328].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "20729481",
+          "kind": "document",
+          "path": "documents[2384087].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "21713911",
+          "kind": "document",
+          "path": "documents[2477989].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "22851993",
+          "kind": "document",
+          "path": "documents[2590338].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "23470781",
+          "kind": "document",
+          "path": "documents[2639989].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "23732974",
+          "kind": "document",
+          "path": "documents[2672309].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "28712464",
+          "kind": "document",
+          "path": "documents[3107705].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "28786859",
+          "kind": "document",
+          "path": "documents[3113677].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "28959522",
+          "kind": "document",
+          "path": "documents[3131234].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "30738595",
+          "kind": "document",
+          "path": "documents[3258346].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "31713632",
+          "kind": "document",
+          "path": "documents[3343699].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "31801901",
+          "kind": "document",
+          "path": "documents[3351528].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "32973396",
+          "kind": "document",
+          "path": "documents[3445284].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33041883",
+          "kind": "document",
+          "path": "documents[3451715].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33041928",
+          "kind": "document",
+          "path": "documents[3451718].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33042212",
+          "kind": "document",
+          "path": "documents[3451753].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33042220",
+          "kind": "document",
+          "path": "documents[3451754].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046254",
+          "kind": "document",
+          "path": "documents[3452195].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046262",
+          "kind": "document",
+          "path": "documents[3452197].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046282",
+          "kind": "document",
+          "path": "documents[3452199].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046303",
+          "kind": "document",
+          "path": "documents[3452203].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046352",
+          "kind": "document",
+          "path": "documents[3452206].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046359",
+          "kind": "document",
+          "path": "documents[3452207].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046381",
+          "kind": "document",
+          "path": "documents[3452209].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046395",
+          "kind": "document",
+          "path": "documents[3452210].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046409",
+          "kind": "document",
+          "path": "documents[3452213].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046418",
+          "kind": "document",
+          "path": "documents[3452214].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046426",
+          "kind": "document",
+          "path": "documents[3452216].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33046431",
+          "kind": "document",
+          "path": "documents[3452217].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33049948",
+          "kind": "document",
+          "path": "documents[3452401].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33050302",
+          "kind": "document",
+          "path": "documents[3452414].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33050309",
+          "kind": "document",
+          "path": "documents[3452415].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33050313",
+          "kind": "document",
+          "path": "documents[3452416].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "33050320",
+          "kind": "document",
+          "path": "documents[3452420].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "34343922",
+          "kind": "document",
+          "path": "documents[3560863].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "34391543",
+          "kind": "document",
+          "path": "documents[3565156].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "34474506",
+          "kind": "document",
+          "path": "documents[3571920].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "34945429",
+          "kind": "document",
+          "path": "documents[3606007].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "38537264",
+          "kind": "document",
+          "path": "documents[3914970].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "39026496",
+          "kind": "document",
+          "path": "documents[3955174].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "39499175",
+          "kind": "document",
+          "path": "documents[3996701].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "40849481",
+          "kind": "document",
+          "path": "documents[4118677].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "41471793",
+          "kind": "document",
+          "path": "documents[4177258].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "41532031",
+          "kind": "document",
+          "path": "documents[4182143].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "41980974",
+          "kind": "document",
+          "path": "documents[4226209].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "42382788",
+          "kind": "document",
+          "path": "documents[4260508].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "42546483",
+          "kind": "document",
+          "path": "documents[4274573].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "43453324",
+          "kind": "document",
+          "path": "documents[4357182].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "43709355",
+          "kind": "document",
+          "path": "documents[4381105].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "43954552",
+          "kind": "document",
+          "path": "documents[4400223].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "44290607",
+          "kind": "document",
+          "path": "documents[4432877].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "44844747",
+          "kind": "document",
+          "path": "documents[4475123].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "45527321",
+          "kind": "document",
+          "path": "documents[4529147].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "47068096",
+          "kind": "document",
+          "path": "documents[4619659].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "47496356",
+          "kind": "document",
+          "path": "documents[4659542].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "47750255",
+          "kind": "document",
+          "path": "documents[4681832].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "47770940",
+          "kind": "document",
+          "path": "documents[4683422].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "47810647",
+          "kind": "document",
+          "path": "documents[4686642].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "49211072",
+          "kind": "document",
+          "path": "documents[4785933].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "49528969",
+          "kind": "document",
+          "path": "documents[4808935].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "50285994",
+          "kind": "document",
+          "path": "documents[4854366].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "50509154",
+          "kind": "document",
+          "path": "documents[4869327].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "50818829",
+          "kind": "document",
+          "path": "documents[4895248].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "id": "52173340",
+          "kind": "document",
+          "path": "documents[4998122].text",
+          "reason": "empty_or_invalid_text"
+        },
+        {
+          "details": {
+            "document_ids": [
+              "55135020"
+            ]
+          },
+          "id": "5ae5aba0554299546bf82f17",
+          "kind": "query",
+          "path": "qrels.5ae5aba0554299546bf82f17",
+          "reason": "equivalent_unlabelled_document"
+        },
+        {
+          "details": {
+            "document_ids": [
+              "8727402"
+            ]
+          },
+          "id": "5a7766b15542993569682d7e",
+          "kind": "query",
+          "path": "qrels.5a7766b15542993569682d7e",
+          "reason": "equivalent_unlabelled_document"
+        },
+        {
+          "details": {
+            "document_ids": [
+              "3520100"
+            ]
+          },
+          "id": "5adbf2805542994650320c15",
+          "kind": "query",
+          "path": "qrels.5adbf2805542994650320c15",
+          "reason": "equivalent_unlabelled_document"
+        },
+        {
+          "details": {
+            "document_ids": [
+              "54226925"
+            ]
+          },
+          "id": "5a79c7ac5542994bb9457097",
+          "kind": "query",
+          "path": "qrels.5a79c7ac5542994bb9457097",
+          "reason": "equivalent_unlabelled_document"
+        },
+        {
+          "details": {
+            "document_ids": [
+              "55135020"
+            ]
+          },
+          "id": "5abe364e5542993f32c2a08e",
+          "kind": "query",
+          "path": "qrels.5abe364e5542993f32c2a08e",
+          "reason": "equivalent_unlabelled_document"
+        },
+        {
+          "details": {
+            "document_id": "315567",
+            "query_id": "5ae5aba0554299546bf82f17"
+          },
+          "id": 140,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "36152594",
+            "query_id": "5ae5aba0554299546bf82f17"
+          },
+          "id": 141,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "49964256",
+            "query_id": "5a7766b15542993569682d7e"
+          },
+          "id": 1404,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "25730",
+            "query_id": "5a7766b15542993569682d7e"
+          },
+          "id": 1405,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "27731071",
+            "query_id": "5adbf2805542994650320c15"
+          },
+          "id": 1698,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "8543741",
+            "query_id": "5adbf2805542994650320c15"
+          },
+          "id": 1699,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "52132940",
+            "query_id": "5a79c7ac5542994bb9457097"
+          },
+          "id": 2568,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "19767582",
+            "query_id": "5a79c7ac5542994bb9457097"
+          },
+          "id": 2569,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "32479091",
+            "query_id": "5abe364e5542993f32c2a08e"
+          },
+          "id": 14646,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        },
+        {
+          "details": {
+            "document_id": "315567",
+            "query_id": "5abe364e5542993f32c2a08e"
+          },
+          "id": 14647,
+          "kind": "judgment",
+          "reason": "dependent_on_removed_query_or_document"
+        }
+      ],
+      "queries": 7400,
+      "raw_manifest_sha256": "dcc99f2f5b49300c7e5e370a16fa6f91ccebd24b5f00e5c725182bfc4cdfb64b",
+      "raw_snapshot": "/mnt/afs2/202611/embedding_models/dci-bench/raw_data/encyclopedia_hotpotqa_beir_test/40cf62946ad65281500ba9ee565cdf517f132b2e6956a74bd6fd174d183b5a4d",
+      "release": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/encyclopedia_20261123_v1/releases/encyclopedia_hotpotqa_beir_test",
+      "selected_queries": {
+        "dev": 10,
+        "smoke": 1,
+        "test": 50
+      },
+      "source_id": "encyclopedia_hotpotqa_beir_test",
+      "source_revision": "a7e8bab212f5a89f9be1bc9b654aa6dfa317f32b",
+      "state": "labels_ready"
+    }
+  ],
+  "status": "source_data_ready",
+  "transport": "Direct HTTPS; original urllib ProxyHandler({}) and requests trust_env=False; identical pinned files verified by size and SHA-256",
+  "validation": {
+    "clean_releases": "existing pipeline publication audited and verified inventory plus bundle SHA-256",
+    "positive_counts": "every retained query has 1..10 original positives",
+    "raw_snapshots": "all pinned input file sizes and SHA-256 verified",
+    "splits": "seed42; each source dev10/test50; smoke1 is a dev subset; global native-equivalence isolation among these three sources"
+  }
+}

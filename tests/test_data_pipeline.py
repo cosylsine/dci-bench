@@ -45,6 +45,18 @@ def test_canonical_roundtrip_no_overwrite_and_extra_file_detection(tmp_path):
         verify_release(target)
 
 
+def test_native_source_splits_keep_the_full_shared_corpus(tmp_path):
+    source = bundle()
+    source["queries"][0]["metadata"]["split"] = "official-dev"
+    target = tmp_path / "native-release"
+    with patch("dci_bench.data.pipeline.quality.assign_splits", side_effect=AssertionError("document graph must not run")):
+        manifest = publish_bundle(source, target, preserve_source_splits=True)
+    assert manifest["split_policy"] == "preserve-native-query-splits-with-shared-corpus"
+    assert read_json(target / "splits.json")["query_splits"] == {"q/1": "official-dev"}
+    assert load_bundle(target)["documents"] == source["documents"]
+    assert verify_release(target) == manifest
+
+
 @pytest.mark.parametrize("which", ["documents.jsonl", "queries.jsonl", "qrels.json", "audit.json"])
 def test_changed_artifacts_fail_verification(tmp_path, which):
     target = tmp_path / "release"

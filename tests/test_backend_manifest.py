@@ -79,6 +79,8 @@ class BackendManifestTest(unittest.TestCase):
                 tensor_parallel_size=1,
                 context_length=32768,
                 dtype="bfloat16",
+                max_running_requests=4,
+                mem_fraction_static=0.80,
             )
             output = root / "backend.json"
             write_json_atomic(output, payload)
@@ -86,6 +88,8 @@ class BackendManifestTest(unittest.TestCase):
             self.assertEqual(loaded["model"]["revision"], "abc123")
             self.assertTrue(loaded["model"]["weights"]["all_digests_available"])
             self.assertEqual(loaded["backend"]["base_url"], "http://127.0.0.1:30000/v1")
+            self.assertEqual(loaded['backend']['max_running_requests'], 4)
+            self.assertEqual(loaded['backend']['mem_fraction_static'], 0.80)
 
     def test_url_rejects_credentials_and_query(self):
         with self.assertRaises(ValueError):
@@ -110,6 +114,8 @@ class BackendManifestTest(unittest.TestCase):
                 dtype="bfloat16",
                 max_num_seqs=4,
                 gpu_memory_utilization=0.80,
+                enable_prefix_caching=True,
+                mamba_cache_mode="align",
             )
             output = root / "vllm.json"
             write_json_atomic(output, payload)
@@ -120,6 +126,8 @@ class BackendManifestTest(unittest.TestCase):
             self.assertTrue(loaded["backend"]["language_model_only"])
             self.assertEqual(loaded["backend"]["max_num_seqs"], 4)
             self.assertEqual(loaded["backend"]["gpu_memory_utilization"], 0.80)
+            self.assertTrue(loaded["backend"]["enable_prefix_caching"])
+            self.assertEqual(loaded["backend"]["mamba_cache_mode"], "align")
 
     def test_digest_tampering_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -281,6 +289,8 @@ class BackendManifestTest(unittest.TestCase):
                 runtime_info_path=runtime_path,
             )
             self.assertEqual(payload["backend"]["runtime"], runtime)
+            self.assertNotIn("enable_prefix_caching", payload["backend"])
+            self.assertNotIn("mamba_cache_mode", payload["backend"])
             output = root / "backend.json"
             write_json_atomic(output, payload)
             self.assertEqual(load_backend_manifest(output)["backend"]["runtime"], runtime)

@@ -21,6 +21,10 @@ examples_path = report / 'source-examples.json'
 examples = json.loads(examples_path.read_text())['examples'] if examples_path.exists() else []
 results_path = report / 'qwen-full-results.json'
 results = json.loads(results_path.read_text()) if results_path.exists() else None
+dev_path = report / 'dev-results.json'
+dev = json.loads(dev_path.read_text()) if dev_path.exists() else None
+gemma_path = report / 'gemma4-test16-results.json'
+gemma = json.loads(gemma_path.read_text()) if gemma_path.exists() else None
 ready = coverage['ready_tasks']
 blocked = coverage['blocked_tasks']
 zh_ready = sum(row['status'] == 'ready' and row['language'] == 'zh' for row in coverage['tasks'])
@@ -35,7 +39,10 @@ def check(name, condition):
 
 
 def navigation(page_or_frame, name):
-    for target in ['workflow', 'data', 'results', 'evidence', 'benchmark-v2']:
+    targets = ['workflow', 'data', 'results', 'evidence', 'benchmark-v2']
+    targets += ['gemma-results'] if gemma else []
+    targets += ['dev-results'] if dev else []
+    for target in targets:
         old_url = page_or_frame.url
         page_or_frame.locator(f'.navlinks a[href="#{target}"]').click()
         page_or_frame.wait_for_function("""id => {
@@ -62,7 +69,97 @@ with sync_playwright() as pw:
     check('prepared_query_totals', f"开发{coverage['prepared']['dev']} / 正式{coverage['prepared']['test']}题" in page.locator('#filter-count').inner_text())
     check('no_old_inventory_controls', page.locator('#stage').inner_text().find('三档') == -1 and page.locator('#domain option').count() == 11)
     check('unique_ids', page.evaluate('new Set([...document.querySelectorAll("[id]")].map(n=>n.id)).size === document.querySelectorAll("[id]").length'))
+    if gemma:
+        check('gemma_current_title', 'Gemma4' in page.title() and '16任务' in page.title())
+        check('gemma_selected_scope', len(gemma['scope']['selected_tasks']) == 16
+              and len(gemma['scope']['excluded_tasks']) == 4
+              and gemma['scope']['complete_scope'] is False)
+        overview = page.locator('#benchmark-v2').inner_text()
+        check('gemma_overview_validity', '1,368 / 1,600' in overview and '85.50%' in overview)
+        check('gemma_exclusions_visible', all(name in overview for name in
+              ['英文百科', '中文百科', '中文科研', '中文企业知识']))
+        check('gemma_summary_four_rows', page.locator('#gemma-summary tbody tr').count() == 4)
+        for tier in ('lite', 'full'):
+            comparison = gemma['qwen_comparison']['tiers'][tier]
+            for model in ('gemma', 'qwen'):
+                values = comparison[model]
+                expected = [f'{tier.title()} · {200 if tier == "lite" else 1000:,}']
+                expected += [f'{values["equal_task_macro"][metric] * 100:.2f}%'
+                             for metric in ('f1_at_10', 'recall_at_10', 'ndcg_at_10')]
+                expected += [f'{values["valid"]} / {values["count"]}',
+                             f'{comparison["return_lists"][model + "_mean_returned_count_valid"]:.2f}']
+                cells = page.locator(f'#gemma-summary tr[data-model="{model}"][data-tier="{tier}"] td').all_text_contents()
+                check(f'gemma_matched_summary_{model}_{tier}', cells == expected)
+        check('gemma_task_details_collapsed', page.locator('#gemma-task-details').get_attribute('open') is None)
+        page.locator('#gemma-task-details > summary').click()
+        check('gemma_sixteen_task_rows', page.locator('#gemma-tasks tbody tr').count() == 16)
+        for task, tiers in gemma['tasks'].items():
+            other = gemma['qwen_comparison']['tasks'][task]
+            expected = [f'{tiers[tier]["equal_task_macro"]["f1_at_10"] * 100:.2f}%'
+                        for tier in ('lite', 'full')]
+            expected += [f'{other[tier]["qwen"]["equal_task_macro"]["f1_at_10"] * 100:.2f}%'
+                         for tier in ('lite', 'full')]
+            expected += [f'{other["lite"]["gemma_minus_qwen"]["f1_at_10"] * 100:+.2f} / '
+                         f'{other["full"]["gemma_minus_qwen"]["f1_at_10"] * 100:+.2f} pp',
+                         f'{tiers["lite"]["valid"]} / {tiers["full"]["valid"]}',
+                         f'{other["lite"]["qwen"]["valid"]} / {other["full"]["qwen"]["valid"]}']
+            check(f'gemma_task_{task}', page.locator(f'#gemma-tasks tr[data-task="{task}"] td').all_text_contents() == expected)
+        page.locator('#gemma-task-details > summary').click()
+        for metric in ('f1_at_10', 'recall_at_10', 'ndcg_at_10'):
+            expected = []
+            for tier in ('lite', 'full'):
+                delta = gemma['qwen_comparison']['tiers'][tier]['gemma_minus_qwen'][metric]
+                low, high = delta['interval_95']
+                expected.append(f'{delta["estimate"] * 100:+.2f} [{low * 100:+.2f}, {high * 100:+.2f}]')
+            check(f'gemma_paired_{metric}', page.locator(f'#gemma-paired tr[data-metric="{metric}"] td').all_text_contents() == expected)
+        for kind, count in [('timeout', 94), ('context_overflow', 87), ('length', 29), ('empty_list', 13), ('connection', 9)]:
+            check(f'gemma_failure_{kind}', page.locator(f'#gemma-failures tr[data-failure="{kind}"] td').first.text_content() == str(count))
+        usage = page.locator('#gemma-usage').text_content()
+        check('gemma_usage_not_trajectory', f'{gemma["usage"]["all"]["total_tokens"]:,}' in usage
+              and '1,410 / 1,600' in usage and '1,420 / 1,600' in usage
+              and '190条缺失' in usage and '180条缺失' in usage)
+        check('gemma_missing_usage_not_free', '缺失usage不按零处理' in usage and '硬件运行成本未计量' in usage)
+        limits = page.locator('#gemma-comparison-limits').inner_text()
+        check('gemma_comparison_budget_and_scope_limits', all(text in limits for text in
+              ['无累计token预算', '64,000', '16任务', '20任务', '开发集']))
+        check('gemma_workflow_policy_current', 'Gemma4不设累计token预算' in page.locator('#workflow').text_content())
+        check('gemma_f1_display_label', 'F1@10' not in source)
+        for history_id in ('qwen-result-details', 'dev-history', 'analysis-history', 'runtime-history', 'kalm-details'):
+            check(f'{history_id}_collapsed_initial', page.locator('#' + history_id).get_attribute('open') is None)
+        page.locator('.navlinks a[href="#gemma-results"]').click()
+        page.screenshot(path=str(artifact / 'desktop-gemma-results.png'))
+    if dev:
+        if gemma:
+            page.locator('#dev-history > summary').click()
+        check('dev_summary_all_variant_rows', page.locator('#dev-summary tbody tr').count() == 2 * len(dev['variants']))
+        for variant in dev['variants']:
+            for tier, values in variant['tiers'].items():
+                cells = page.locator(f'#dev-summary tr[data-variant="{variant["key"]}"][data-tier="{tier}"] td').all_text_contents()
+                expected = [f'{tier.title()} · {200 if tier == "lite" else 1000}']
+                expected += [f'{values[m] * 100:.2f}%' for m in dev['metrics']]
+                expected += [f'{values["valid"]} / {values["count"]}',
+                             f'{100 * (values["recall_at_10"] - dev["variants"][0]["tiers"][tier]["recall_at_10"]):+.2f} pp']
+                check(f'dev_summary_{variant["key"]}_{tier}', cells == expected)
+            table = page.locator('#dev-' + variant['key'])
+            check(f'dev_twenty_tasks_{variant["key"]}', table.locator('tbody tr').count() == 20)
+            for task, tiers in variant['tasks'].items():
+                expected = [f'{tiers[tier][metric] * 100:.2f}%' for metric in dev['metrics'] for tier in ('lite', 'full')]
+                expected.append(f'{tiers["lite"]["valid"]} / {tiers["full"]["valid"]}')
+                check(f'dev_task_{variant["key"]}_{task}', table.locator(f'tr[data-task="{task}"] td').all_text_contents() == expected)
+        page.locator('.navlinks a[href="#dev-results"]').click()
+        page.screenshot(path=str(artifact / 'desktop-dev-results.png'))
+        mini_path = report / 'minicpm-dev-analysis.json'
+        if mini_path.exists():
+            mini = json.loads(mini_path.read_text())
+            text = page.locator('#dev-results').inner_text()
+            check('minicpm_validity_analysis', f'{mini["valid"]}/400' in text and '235条' in text)
+            check('minicpm_usage_analysis', f'{mini["usage"]["total_tokens"]:,}' in text)
+            check('minicpm_comparison_limits', '源代码指纹' in text and '仅31对查询两档都有效' in text)
+            page.locator('#minicpm-analysis').evaluate('(el) => el.scrollIntoView()')
+            page.screenshot(path=str(artifact / 'desktop-minicpm-analysis.png'))
     if results:
+        if gemma:
+            page.locator('#qwen-result-details > summary').click()
         check('full_run_20_task_rows', page.locator('#qwen-tasks tbody tr').count() == 20)
         for row in results['tasks']:
             cells = page.locator(f'#qwen-tasks tr[data-task="{row["task"]}"] td').all_text_contents()
@@ -147,6 +244,10 @@ with sync_playwright() as pw:
     page.locator('#workflow summary').click()
     page.set_viewport_size({'width': 390, 'height': 844})
     navigation(page, 'mobile')
+    if gemma:
+        page.locator('.navlinks a[href="#gemma-results"]').click()
+        check('gemma_mobile_no_page_overflow', page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        page.screenshot(path=str(artifact / 'mobile-gemma-results.png'))
     page.locator('.navlinks a[href="#data"]').click()
     check('mobile_no_page_overflow', page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
     page.screenshot(path=str(artifact / 'mobile-coverage.png'))
@@ -179,8 +280,26 @@ with sync_playwright() as pw:
     fallback = nojs.new_page()
     fallback.goto((report / 'index.html').as_uri())
     check('no_script_all_tasks_readable', fallback.locator('#sources tbody tr').count() == 20 and fallback.locator('#table-panel').is_visible())
+    if gemma:
+        check('no_script_gemma_summary', fallback.locator('#gemma-summary tbody tr').count() == 4)
+        fallback.locator('#gemma-task-details > summary').click()
+        check('no_script_gemma_tasks_readable', fallback.locator('#gemma-tasks tbody tr').count() == 16
+              and fallback.locator('#gemma-tasks').is_visible())
+        fallback.locator('#gemma-runtime-details > summary').click()
+        check('no_script_gemma_usage_readable', fallback.locator('#gemma-usage').is_visible()
+              and '706,895,267' in fallback.locator('#gemma-usage').inner_text())
     if results:
+        if gemma:
+            fallback.locator('#qwen-result-details > summary').click()
         check('no_script_full_results_readable', fallback.locator('#qwen-tasks tbody tr').count() == 20)
+    if dev:
+        check('no_script_dev_summary', fallback.locator('#dev-summary tbody tr').count() == 2 * len(dev['variants']))
+        if gemma:
+            fallback.locator('#dev-history > summary').click()
+            fallback.locator('#dev-bm25-details > summary').click()
+        else:
+            fallback.locator('#dev-results details summary').first.click()
+        check('no_script_dev_detail', fallback.locator('#dev-bm25').is_visible())
     if examples:
         check('no_script_all_examples_readable', fallback.locator('.source-example:not([hidden])').count() == 20)
         fallback.locator('#sample-legal_zh summary').click()

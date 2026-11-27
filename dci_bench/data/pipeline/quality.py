@@ -405,15 +405,16 @@ def _near_duplicate_report(
     max_pairs: int = DEFAULT_MAX_NEAR_DUPLICATE_PAIRS,
     threshold: float = DEFAULT_NEAR_DUPLICATE_THRESHOLD,
 ) -> dict[str, Any]:
-    candidates = [
-        (str(record.get("_id")), _shingles(record.get("text", "")))
-        for record in documents
-        if isinstance(record, Mapping)
-        and _valid_id(record.get("_id"))
-        and isinstance(record.get("text"), str)
-    ]
-    skipped_documents = max(0, len(candidates) - max_docs)
-    candidates = candidates[:max_docs]
+    candidates = []
+    skipped_documents = 0
+    for record in documents:
+        if (not isinstance(record, Mapping) or not _valid_id(record.get("_id"))
+                or not isinstance(record.get("text"), str)):
+            continue
+        if len(candidates) >= max_docs:
+            skipped_documents += 1
+            continue
+        candidates.append((str(record["_id"]), _shingles(record["text"])))
     buckets: dict[tuple[int, tuple[int, ...]], list[int]] = defaultdict(list)
     minhash_seeds = (17, 31, 47, 61, 73, 89, 101, 127, 149, 163, 181, 197)
     signatures: list[tuple[int, ...]] = []
@@ -1245,6 +1246,16 @@ def prepare_bundle(bundle: dict, policy: dict | None = None) -> tuple[dict, dict
     cleaned["evidence"] = retained_evidence
     if not isinstance(cleaned.get("judgments"), list):
         cleaned["judgments"] = []
+    if removed_query_ids or removed_document_ids:
+        retained_judgments = []
+        for index, row in enumerate(cleaned["judgments"]):
+            if isinstance(row, Mapping) and (row.get("query_id") in removed_query_ids
+                                            or row.get("doc_id") in removed_document_ids):
+                _exclude(exclusions, "judgment", index, "dependent_on_removed_query_or_document",
+                         query_id=row.get("query_id"), document_id=row.get("doc_id"))
+            else:
+                retained_judgments.append(row)
+        cleaned["judgments"] = retained_judgments
     audit = audit_bundle(cleaned, strict=False)
     audit["exclusions"] = exclusions
     audit["normalization_changes"] = normalization_changes
@@ -1273,9 +1284,6 @@ def prepare_bundle(bundle: dict, policy: dict | None = None) -> tuple[dict, dict
                 "severity": "warning",
             }
         )
-    if any("equivalent" in str(entry.get("reason", "")) for entry in exclusions):
-        if audit.get("status") not in {"invalid", "needs_queries"}:
-            audit["status"] = "review_required"
     return cleaned, audit
 
 

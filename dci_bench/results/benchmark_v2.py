@@ -16,7 +16,7 @@ from statistics import mean
 from dci_bench.data.benchmark_v2 import TASK_IDS
 
 TIERS = {'lite': 200, 'full': 1000}
-METRICS = ('recall_at_10', 'ndcg_at_10')
+METRICS = ('recall_at_10', 'f1_at_10', 'ndcg_at_10')
 
 
 def fingerprint(value: object) -> str:
@@ -173,6 +173,55 @@ def _metric(sample: dict, metric: str) -> float:
     return float(value)
 
 
+def _available_metrics(samples: list[dict]) -> tuple[str, ...]:
+    if not samples:
+        return ()
+    return tuple(
+        metric for metric in METRICS
+        if all(isinstance(sample.get('metrics'), Mapping) and metric in sample['metrics']
+               for sample in samples)
+    )
+
+
+def _trajectory_stats(samples: list[dict]) -> dict:
+    values = [sample.get('trajectory_tokens') for sample in samples]
+    if any(value is not None and (type(value) is not int or value < 0) for value in values):
+        raise ValueError('trajectory_tokens must be a nonnegative integer or null')
+    available = [value for value in values if value is not None]
+    ordered = sorted(available)
+    percentile = lambda probability: (
+        ordered[min(len(ordered) - 1, math.ceil(probability * len(ordered)) - 1)]
+        if ordered else None
+    )
+    return {
+        'available_count': len(available),
+        'missing_count': len(values) - len(available),
+        'sum': sum(available) if available else None,
+        'mean': mean(available) if available else None,
+        'min': min(available) if available else None,
+        'p50': percentile(.50),
+        'p95': percentile(.95),
+        'max': max(available) if available else None,
+    }
+
+
+def _trajectory_method(samples: list[dict]) -> str | None:
+    methods = set()
+    for sample in samples:
+        tokens = sample.get('trajectory_tokens')
+        method = sample.get('trajectory_token_method')
+        if tokens is None:
+            if method is not None:
+                raise ValueError('trajectory_token_method requires trajectory_tokens')
+            continue
+        if method != 'final_request_input_plus_output':
+            raise ValueError('trajectory_token_method is unsupported')
+        methods.add(method)
+    if len(methods) > 1:
+        raise ValueError('samples use inconsistent trajectory token methods')
+    return next(iter(methods), None)
+
+
 def paired_interval(left: list[dict], right: list[dict] | None, *, metric: str,
                     replicates: int = 2000, seed: int = 42) -> dict:
     """Equal-task macro bootstrap; shared group weights preserve query pairing.
@@ -219,8 +268,9 @@ def summarize(samples: list[dict], *, expected_tasks: list[str], elapsed_seconds
         selected = [row for row in samples if row['tier'] == tier]
         present = {row['task_id'] for row in selected}
         complete = present == set(expected_tasks)
+        available_metrics = _available_metrics(selected)
         tiers[tier] = {'samples': len(selected), 'represented_tasks': len(present), 'coverage_complete': complete,
-                       'macro': {metric: paired_interval(selected, None, metric=metric) for metric in METRICS}
+                       'macro': {metric: paired_interval(selected, None, metric=metric) for metric in available_metrics}
                        if complete and selected else None}
         tier_costs = [price.cost(row['usage'])['cost_cny'] for row in selected] if price else []
         durations = sorted(row['wall_seconds'] for row in selected if row.get('wall_seconds') is not None)
@@ -228,17 +278,19 @@ def summarize(samples: list[dict], *, expected_tasks: list[str], elapsed_seconds
             valid=sum(row['valid'] for row in selected),
             failure_rate=mean(not row['valid'] for row in selected) if selected else None,
             cost_cny=sum(tier_costs) if tier_costs and all(cost is not None for cost in tier_costs) else None,
+            trajectory_tokens=_trajectory_stats(selected),
+            trajectory_token_method=_trajectory_method(selected),
             total_query_seconds=sum(durations), mean_query_seconds=mean(durations) if durations else None,
             p95_query_seconds=durations[min(len(durations) - 1, math.ceil(.95 * len(durations)) - 1)] if durations else None)
         task_scores = {task: {metric: mean(_metric(row, metric) for row in selected if row['task_id'] == task)
-                              for metric in METRICS} for task in sorted(present)}
+                              for metric in available_metrics} for task in sorted(present)}
         tiers[tier]['task_diagnostics'] = task_scores
         for dimension, component in (('domain', 0), ('language', 1)):
             groups = defaultdict(list)
             for task, scores in task_scores.items():
                 groups[task.rsplit('_', 1)[component]].append(scores)
             tiers[tier][dimension + '_diagnostics'] = {
-                group: {metric: mean(scores[metric] for scores in values) for metric in METRICS}
+                group: {metric: mean(scores[metric] for scores in values) for metric in available_metrics}
                 for group, values in sorted(groups.items())}
     costs = [price.cost(row['usage']) for row in samples] if price else []
     times = sorted(row['wall_seconds'] for row in samples if row.get('wall_seconds') is not None)
@@ -268,6 +320,8 @@ def summarize(samples: list[dict], *, expected_tasks: list[str], elapsed_seconds
             'mean_usage': mean_usage,
             'cost_cny': sum(row['cost_cny'] for row in costs) if costs and all(row['cost_cny'] is not None for row in costs) else None,
             'cost_basis': sorted({row['basis'] for row in costs}),
+            'trajectory_tokens': _trajectory_stats(samples),
+            'trajectory_token_method': _trajectory_method(samples),
             'stage_seconds': {name: {'mean': mean(values), 'total': sum(values), 'samples': len(values)}
                               for name, values in sorted(stages.items())},
             'gpu_utilization': None}

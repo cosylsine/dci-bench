@@ -19,7 +19,6 @@ DOCUMENT_POOLS_V2_PATH = Path(__file__).with_name("document_pools_v2.json")
 _PROFILE_PREFIX = "document-pool-v1-"
 _V2_PROFILE_PREFIX = "document-pool-v2-"
 _V2_PROFILE_ALIASES = {"lite": "document-pool-v2-lite", "full": "document-pool-v2-full"}
-_V2_BUDGET_VALUES = (32000, 64000, 96000)
 _TIER_FIELDS = (
     "capacity",
     "max_total_model_tokens",
@@ -29,11 +28,13 @@ _TIER_FIELDS = (
     "max_final_output_tokens",
     "sample_timeout_seconds",
 )
-_V2_TIER_FIELDS = _TIER_FIELDS + (
-    "max_search_turns",
-    "max_tool_invocations",
+_V2_TIER_FIELDS = (
+    "capacity",
+    "context_window",
+    "max_model_output_tokens",
+    "max_final_output_tokens",
+    "sample_timeout_seconds",
     "max_final_repair_turns",
-    "max_agent_steps",
     "tool_result_max_bytes",
 )
 
@@ -130,15 +131,6 @@ def load_document_pools(path: Path | None = None) -> dict[str, Any]:
     return config
 
 
-def _v2_budget_override() -> int:
-    raw = os.environ.get("DCI_DOCUMENT_TOKEN_BUDGET")
-    if raw is None:
-        return 64000
-    if raw not in {str(value) for value in _V2_BUDGET_VALUES}:
-        raise ValueError("DCI_DOCUMENT_TOKEN_BUDGET must be one of 32000, 64000, or 96000")
-    return int(raw)
-
-
 def load_document_pools_v2(path: Path | None = None) -> dict[str, Any]:
     """Load and validate the additive Lite200/Full1000 protocol metadata."""
 
@@ -184,15 +176,16 @@ def load_document_pools_v2(path: Path | None = None) -> dict[str, Any]:
     prompt_policy = config.get("prompt_policy")
     if not isinstance(prompt_policy, dict):
         raise ValueError("document pool v2 prompt_policy must be an object")
-    for field in ("initial_prompt_template", "final_prompt", "final_repair_prompt"):
+    for field in ("final_repair_prompt",):
         if not isinstance(prompt_policy.get(field), str) or not prompt_policy[field]:
             raise ValueError(f"document pool v2 prompt_policy requires {field}")
-    if "{max_total_model_tokens}" not in prompt_policy["initial_prompt_template"]:
-        raise ValueError("document pool v2 initial prompt must expose max_total_model_tokens")
-    if "d000001.md -> d000001" not in prompt_policy["final_prompt"]:
-        raise ValueError("document pool v2 final prompt must declare the short ID example")
     if "d000001.md -> d000001" not in prompt_policy["final_repair_prompt"]:
         raise ValueError("document pool v2 final repair prompt must declare the short ID example")
+    execution_policy = config.get("execution_policy")
+    if not isinstance(execution_policy, dict) or execution_policy.get("mode") != "unbudgeted":
+        raise ValueError("document pool runtime requires unbudgeted execution_policy")
+    for field in ("max_trajectory_tokens", "sample_timeout_seconds"):
+        _positive_int(execution_policy.get(field), field)
 
     profiles = config.get("profiles")
     tiers = config.get("tiers")
@@ -210,26 +203,23 @@ def load_document_pools_v2(path: Path | None = None) -> dict[str, Any]:
         if not isinstance(tier, dict):
             raise ValueError(f"document pool v2 tier {tier_name!r} must be an object")
         for field in _V2_TIER_FIELDS:
-            if field == "sample_timeout_seconds":
+            if field in ("max_model_output_tokens", "max_final_output_tokens"):
                 if field not in tier or tier[field] is not None:
-                    raise ValueError("document pool v2 has no protocol wall-time limit")
-            elif field == "reserve_tokens":
-                if type(tier.get(field)) is not int or tier[field] < 0:
-                    raise ValueError(f"document pool v2 {tier_name}.{field} must be a non-negative integer")
+                    raise ValueError("unbudgeted document output limits are provider-native")
             else:
                 _positive_int(tier.get(field), f"{tier_name}.{field}")
         if tier["context_window"] != 65536:
             raise ValueError("all document pool v2 tiers must use a 65536 context window")
-        if tier["max_model_output_tokens"] != 1024 or tier["max_final_output_tokens"] != 1024:
-            raise ValueError("all document pool v2 tiers must use 1024 response limits")
-        if tier["max_search_turns"] != 12 or tier["max_tool_invocations"] != 24:
-            raise ValueError("all document pool v2 tiers must use 12 search turns and 24 tool invocations")
-        if tier["max_final_repair_turns"] != 1 or tier["max_agent_steps"] != 14:
-            raise ValueError("all document pool v2 tiers must allow one final repair and 14 agent steps")
+        if tier["max_final_repair_turns"] != 1:
+            raise ValueError("document pool tiers allow one final repair")
+        if tier.get("max_total_model_tokens") is not None or tier.get("max_agent_steps") is not None:
+            raise ValueError("unbudgeted document pools have no cumulative token or step limit")
+        if any(field in tier for field in ("reserve_tokens", "max_search_turns", "max_tool_invocations")):
+            raise ValueError("unbudgeted document pools cannot declare dynamic search limits")
+        if tier["sample_timeout_seconds"] != execution_policy["sample_timeout_seconds"]:
+            raise ValueError("sample timeout must match execution_policy")
         if tier["tool_result_max_bytes"] != 8192:
             raise ValueError("all document pool v2 tiers must use an 8192-byte tool output cap")
-        if tier["reserve_tokens"] > tier["max_total_model_tokens"]:
-            raise ValueError(f"document pool v2 tier {tier_name!r} reserve exceeds total budget")
     common_fields = set(_V2_TIER_FIELDS) - {"capacity"}
     for field in common_fields:
         if config["tiers"]["lite"][field] != config["tiers"]["full"][field]:
@@ -271,12 +261,14 @@ def get_tier(name: str) -> dict[str, Any]:
         config = load_document_pools_v2()
         profile_name, tier_name = _v2_profile_and_tier(name, config)
         tier = deepcopy(config["tiers"][tier_name])
-        tier["max_total_model_tokens"] = _v2_budget_override()
+        if os.environ.get("DCI_DOCUMENT_TOKEN_BUDGET") is not None:
+            raise ValueError("DCI_DOCUMENT_TOKEN_BUDGET was removed for unbudgeted document evaluation")
         return {
             "schema_version": config["schema_version"],
             "profile": profile_name,
             "tier": tier_name,
             **tier,
+            "execution_policy": deepcopy(config["execution_policy"]),
             "id_policy": deepcopy(config["id_policy"]),
             "retriever": deepcopy(config["retriever"]),
         }
@@ -306,6 +298,8 @@ def budget_overrides(name: str) -> dict[str, Any]:
         name in _V2_PROFILE_ALIASES or name in _V2_PROFILE_ALIASES.values() or name in {"lite", "full"}
     ) else load_document_pools()
     tier = get_tier(name)
+    if tier.get("execution_policy", {}).get("mode") == "unbudgeted":
+        raise ValueError("unbudgeted document pools do not have budget overrides")
     prompt_policy = config["prompt_policy"]
     total = tier["max_total_model_tokens"]
     initial_prompt = prompt_policy["initial_prompt_template"].replace(

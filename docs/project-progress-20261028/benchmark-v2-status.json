@@ -1,6 +1,6 @@
 {
-  "as_of": "2026-11-18",
-  "summary": "Qwen3.8-27B新版正例上限10全量评测完成：2000执行，1981有效；user-fixed 64k，TP4，并发16，Frozen Debian13。",
+  "as_of": "2026-11-23",
+  "summary": "Gemma4-31B完成16任务Test：1600执行、1368有效；与历史Qwen按相同16任务比较，保留Qwen完整20任务及历史Dev结果。",
   "data_tasks": [
     {
       "task": "encyclopedia_en",
@@ -125,25 +125,40 @@
   ],
   "stages": [
     {
-      "name": "新版20任务数据与候选池",
+      "name": "冻结数据（2026-11-16）",
       "status": "通过",
-      "detail": "test1000配对查询正例1–10；Lite200⊂Full1000，gold一致且完整。"
+      "detail": "旧版20项数据保留；本轮Gemma选择16项，四项替换数据仍在调研。"
     },
     {
-      "name": "Qwen3.8-27B正式评测",
+      "name": "Gemma4-31B 16任务Test",
       "status": "完成",
-      "detail": "2000/2000执行；Lite989、Full992有效，19次失败。"
+      "detail": "1600/1600执行，1368有效；32批次与1600样本产物和计分核验通过。"
     },
     {
-      "name": "结果核验",
-      "status": "通过",
-      "detail": "2000样本指标重算、样本/批次完成标记与summary哈希核验一致。"
+      "name": "同题Qwen比较",
+      "status": "完成",
+      "detail": "相同16任务、题目与候选池；预算和运行配置不同，作为观察比较。"
+    },
+    {
+      "name": "历史Qwen20任务Test与Dev",
+      "status": "保留",
+      "detail": "原范围、原分数保留，明细按日期折叠展示。"
     }
   ],
   "limitations": [
-    "本次为user-fixed 64k，不能据此认定64k通过自动标定或为最优预算；与旧数据96k结果不能直接作预算因果比较。中英文来源不同，任务各50题，语言均值不能单独归因于语言能力。F1差值95%区间为[−2.31, +0.10] pp；单题轨迹说明失分机制，尚未量化其整体贡献。3个API异常末请求缺少实际usage；结果与完成标记已全量核验，原始trace附件未逐一重哈希。耗时和GPU利用率仅作当前硬件参考。正文样本展示核验20篇，18个复用源未重新全扫历史正文；法律源转换阶段的整题过滤与suite抽样排除分别统计。CFQA为公开年报知识且标注许可不延伸到原PDF；T2Ranking重新抽样结果不等于上游官方测试成绩。KaLM为补正例前的离线构池指标，补正例后的100%覆盖不代表Agent成绩。"
+    "16任务与20任务、Test与Dev分别汇总；观察比较的预算和运行配置不同，不能全部归因于模型。",
+    "仅有效样本的分数受选择偏差影响；Gemma有180条usage与190条轨迹长度缺失，缺失不按零处理。",
+    "历史来源数据与准备状态保留原版本；替换数据尚未纳入本页成绩。"
   ],
   "evidence": [
+    {
+      "label": "Gemma4 16任务分析与同题对照",
+      "path": "gemma4-test16-results.json"
+    },
+    {
+      "label": "加入Gemma4前的页面",
+      "path": "history/before-gemma4-test16-20261123/index.html"
+    },
     {
       "label": "全量结果与来源摘要",
       "path": "qwen-full-results.json"
@@ -167,7 +182,10 @@
   "validation_note": "核对已完成运行与数据合同；页面展示本次真实模型测试结果。",
   "report_validation": {
     "data_acceptance_independent_of_browser": true,
-    "browser_receipt": "browser-validation-qwen-full.json"
+    "browser_receipt": "browser-validation-gemma4-test16.json",
+    "browser_checks": 256,
+    "browser_passed": true,
+    "html_sha256": "468a35c5ba27ff218c2c62e3e43921d2a9d5e10b09afccb269f722c37e221363"
   },
   "query_eligibility": {
     "max_positive_count": 10,
@@ -184,5 +202,66 @@
     "mean": 2.1458333333333335
   },
   "formal_model_execution_completed": true,
-  "formal_results": "qwen-full-results.json"
+  "formal_results": "qwen-full-results.json",
+  "gemma4_test16_results": {
+    "path": "gemma4-test16-results.json",
+    "csv": "gemma4-test16-results.csv",
+    "split": "test",
+    "selected_tasks": [
+      "argumentation_en",
+      "argumentation_zh",
+      "enterprise_en",
+      "finance_en",
+      "finance_zh",
+      "general_qa_en",
+      "general_qa_zh",
+      "legal_en",
+      "legal_zh",
+      "medical_en",
+      "medical_zh",
+      "scientific_en",
+      "software_en",
+      "software_zh",
+      "web_en",
+      "web_zh"
+    ],
+    "excluded_tasks": [
+      "encyclopedia_en",
+      "encyclopedia_zh",
+      "enterprise_zh",
+      "scientific_zh"
+    ],
+    "complete_scope": false,
+    "completed": 1600,
+    "valid": 1368,
+    "valid_rate": 0.855,
+    "tiers": {
+      "lite": {
+        "count": 800,
+        "valid": 683,
+        "equal_task_macro": {
+          "f1_at_10": 0.3655107710916534,
+          "recall_at_10": 0.4829047619047619,
+          "ndcg_at_10": 0.47524286493000256
+        }
+      },
+      "full": {
+        "count": 800,
+        "valid": 685,
+        "equal_task_macro": {
+          "f1_at_10": 0.36330753824349027,
+          "recall_at_10": 0.4807792658730159,
+          "ndcg_at_10": 0.4710829624017098
+        }
+      }
+    },
+    "execution_policy": {
+      "max_trajectory_tokens": 1000000,
+      "mode": "unbudgeted",
+      "sample_timeout_seconds": 3600
+    },
+    "run_path": "results/gemma-4-31B-it/test16-unbudgeted-20261119-v2-harnessfix/test",
+    "comparison": "same 16 frozen tasks, queries and pools; different execution protocols; observational"
+  },
+  "formal_results_scope": "Historical Qwen3.8-27B 20-task test; unchanged. Latest Gemma 16-task test is separately recorded in gemma4_test16_results."
 }

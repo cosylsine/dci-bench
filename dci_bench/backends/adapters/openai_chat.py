@@ -40,8 +40,10 @@ class OpenAIChatAdapter:
         return deepcopy(body)
 
     def generation_kwargs(self, generation: Mapping[str, Any], thinking: dict) -> dict:
-        kwargs = {"temperature": generation["temperature"], "max_tokens": generation["max_tokens"],
+        kwargs = {"temperature": generation["temperature"],
                   "seed": generation["seed"], "parallel_tool_calls": False}
+        if generation["max_tokens"] is not None:
+            kwargs["max_tokens"] = generation["max_tokens"]
         if thinking:
             kwargs["extra_body"] = deepcopy(thinking)
         return kwargs

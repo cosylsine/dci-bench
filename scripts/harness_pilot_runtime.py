@@ -35,7 +35,7 @@ def main():
         devices.append({"index": index, "name": prop.name, "total_memory_bytes": prop.total_memory,
                         "capability": list(torch.cuda.get_device_capability(index))})
     packages = {}
-    for name in ("vllm", "torch", "transformers", "compressed-tensors", "flashinfer-python"):
+    for name in ("vllm", "sglang", "torch", "transformers", "compressed-tensors", "flashinfer-python"):
         try:
             packages[name] = version(name)
         except PackageNotFoundError:
@@ -47,7 +47,9 @@ def main():
                "launch_environment": {key: os.environ.get(key) for key in (
                    "MODEL_PATH", "SERVED_MODEL_NAME", "VLLM_EXTRA_ARGS", "VLLM_MAX_NUM_SEQS",
                    "VLLM_GPU_MEMORY_UTILIZATION", "VLLM_MAX_NUM_BATCHED_TOKENS", "VLLM_WORKER_CLS",
-                   "VLLM_NVFP4_GEMM_BACKEND", "KV_CACHE_DTYPE")},
+                   "VLLM_NVFP4_GEMM_BACKEND", "KV_CACHE_DTYPE",
+                   "SGLANG_ENV", "SGLANG_EXTRA_ARGS", "SGLANG_MEM_FRACTION_STATIC",
+                   "SAMPLING_BACKEND", "TOOL_CALL_PARSER")},
                "cuda": {"visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"), "gpus": devices,
                         "kernel_probe": "passed-on-every-visible-device"}}
     if os.environ.get("VLLM_WORKER_CLS") == "dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker":

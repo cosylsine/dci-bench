@@ -27,6 +27,11 @@ class TokenizerTests(unittest.TestCase):
         self.assertEqual(result["chat_template_kwargs"], {"enable_thinking": False})
         self.assertFalse(result["add_special_tokens"])
         self.assertTrue(result["add_generation_prompt"])
+        raw['tool_choice'] = {'type': 'function', 'function': {'name': 'read'}}
+        result = asyncio.run(normalize_request(raw, 'MiniCPM5-2B'))
+        self.assertEqual(result['tool_choice'], raw['tool_choice'])
+        raw['tools'] = []
+        self.assertNotIn('tool_choice', asyncio.run(normalize_request(raw, 'MiniCPM5-2B')))
 
     def test_serving_probe_checks_all_shapes_and_stops_on_first_mismatch(self):
         for mismatch in (False, True):
@@ -59,6 +64,9 @@ class TokenizerTests(unittest.TestCase):
                     self.assertTrue(all(row["delta"] == 0 for row in report["checks"]))
                     self.assertNotIn("tools", calls[-1][1])
                     self.assertNotIn("tool_choice", calls[-1][1])
+                    for offset in range(0, len(calls), 2):
+                        self.assertEqual(calls[offset][1].get('tool_choice'),
+                                         calls[offset + 1][1].get('tool_choice'))
 
 
 if __name__ == "__main__":

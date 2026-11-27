@@ -4,7 +4,7 @@
 Pass --task, --metadata-root, --workspace-root and a query selection as for
 run_task.py. --preflight-only verifies data/routing without a model endpoint.
 Other options are forwarded to run_task.py; normal runs require a backend
-manifest with a 65536-token context window.
+manifest declaring the model service's context window.
 """
 from __future__ import annotations
 
@@ -132,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
                   "sandbox_verified": False}
         if tier["schema_version"] == "document-pool-v2":
             result.update({key: tier[key] for key in (
-                "max_search_turns", "max_tool_invocations", "max_final_repair_turns",
+                "execution_policy", "max_final_repair_turns",
                 "max_agent_steps", "tool_result_max_bytes", "sample_timeout_seconds",
             )})
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))

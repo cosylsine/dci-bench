@@ -17,6 +17,7 @@ from dci_bench.protocol.contracts import (
     CONTRACT_SHA256,
     CONTEXT_POLICY,
     MAX_AGENT_STEPS,
+    MAX_TRAJECTORY_TOKENS,
     MAX_TOTAL_MODEL_TOKENS,
     PI_FINAL_RESULT_VERSION,
     PROTOCOL_PROFILE,
@@ -48,6 +49,8 @@ class PiRunResult:
     failure_kind: str | None
     failure: dict[str, Any] | None
     usage_summary: dict[str, Any]
+    trajectory_tokens: int | None = None
+    trajectory_token_method: str | None = None
     code_output: dict[str, Any] | None = None
 
 
@@ -70,7 +73,8 @@ def run_pi_dci(
     openai_api_key: str = "inspect",
     model: str = "inspect",
     timeout_seconds: float | None = SAMPLE_TIMEOUT_SECONDS,
-    max_agent_steps: int = MAX_AGENT_STEPS,
+    max_agent_steps: int | None = MAX_AGENT_STEPS,
+    max_trajectory_tokens: int | None = MAX_TRAJECTORY_TOKENS,
     context_window: int = int(CONTEXT_POLICY.get("context_window", MAX_TOTAL_MODEL_TOKENS)),
     task_instruction: str = "",
     extra_env: dict[str, str] | None = None,
@@ -137,12 +141,14 @@ def run_pi_dci(
             "--openai-api-key",
             openai_api_key,
             "--max-agent-steps",
-            str(max_agent_steps),
+            str(max_agent_steps) if max_agent_steps is not None else "none",
             "--context-window",
             str(context_window),
             "--timeout-seconds",
             str(timeout_seconds) if timeout_seconds is not None else "none",
         ]
+        if max_trajectory_tokens is not None:
+            command.extend(["--max-trajectory-tokens", str(max_trajectory_tokens)])
         if mock_script is not None:
             command.extend(["--mock-script", str(mock_script)])
         if instruction_file is not None:
@@ -322,6 +328,28 @@ def run_pi_dci(
         usage_payload = payload.get("usage_summary", payload.get("usage", {}))
         if not isinstance(usage_payload, dict):
             raise RuntimeError("Pi runner usage_summary field must be an object")
+        trajectory_tokens = payload.get("trajectory_tokens")
+        trajectory_token_method = payload.get("trajectory_token_method")
+        if "trajectory_tokens" not in payload or "trajectory_token_method" not in payload:
+            trace_file = trace_path or output_path.with_suffix(".trace.json")
+            try:
+                trace_payload = json.loads(trace_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                trace_payload = {}
+            if "trajectory_tokens" not in payload:
+                trajectory_tokens = trace_payload.get("trajectory_tokens")
+            if "trajectory_token_method" not in payload:
+                trajectory_token_method = trace_payload.get("trajectory_token_method")
+        if trajectory_tokens is not None and (
+            isinstance(trajectory_tokens, bool)
+            or not isinstance(trajectory_tokens, int)
+            or trajectory_tokens < 0
+        ):
+            raise RuntimeError("Pi runner trajectory_tokens must be a nonnegative integer or null")
+        if trajectory_tokens is not None and trajectory_token_method != "final_request_input_plus_output":
+            raise RuntimeError("Pi runner returned an unsupported trajectory token method")
+        if trajectory_tokens is None and trajectory_token_method is not None:
+            raise RuntimeError("Pi runner returned trajectory token method without a token count")
         return PiRunResult(
             ranked_doc_ids=list(payload.get("ranked_doc_ids", [])),
             valid_output=bool(payload.get("valid_output", False)),
@@ -345,6 +373,8 @@ def run_pi_dci(
             ),
             failure=failure_payload,
             usage_summary=usage_payload,
+            trajectory_tokens=trajectory_tokens,
+            trajectory_token_method=trajectory_token_method,
             code_output=payload.get("code_output") if _code_runtime is not None else None,
         )
     finally:

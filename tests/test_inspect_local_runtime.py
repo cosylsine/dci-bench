@@ -1,4 +1,4 @@
-"""Regression guards for complete private tools publication and path-only bootstrap."""
+"""Regression guards for private tools and the reviewed Inspect bridge adapter."""
 import io
 import json
 from pathlib import Path
@@ -77,6 +77,32 @@ assert LocalSandboxEnvironment._SANDBOX_TOOLS_DIR_ENV == 'INSPECT_SANDBOX_TOOLS_
 from inspect_ai.util._sandbox._cli import SANDBOX_CLI
 assert SANDBOX_CLI == sys.argv[1] + '/inspect-sandbox-tools'
 print('all aliases use private tools; per-sample server-state selection preserved')
+'''
+            result = subprocess.run([sys.executable, '-B', '-c', code, str(directory)],
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_bridge_serialization_preserves_truncation_and_normal_stop_reasons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = root / 'private'
+            R.extract_bundle(self.archive(root), directory)
+            code = '''
+import pathlib, sys
+from inspect_ai.model import ChatCompletionChoice, ChatMessageAssistant
+from inspect_ai.model._openai import openai_chat_choices
+from scripts.inspect_local_runtime import activate
+activate(pathlib.Path(sys.argv[1]))
+for internal, expected in [
+    ('max_tokens', 'length'), ('model_length', 'length'),
+    ('stop', 'stop'), ('tool_calls', 'tool_calls'), ('content_filter', 'content_filter')]:
+    choice = ChatCompletionChoice(
+        message=ChatMessageAssistant(content='<|tool_call>call:bash{command:'),
+        stop_reason=internal)
+    wire = openai_chat_choices([choice])[0].model_dump()
+    assert wire['finish_reason'] == expected, (internal, wire)
+    assert wire['message']['content'] == '<|tool_call>call:bash{command:'
+print('bridge preserves max_tokens as length and retains raw output')
 '''
             result = subprocess.run([sys.executable, '-B', '-c', code, str(directory)],
                                     capture_output=True, text=True, timeout=60)

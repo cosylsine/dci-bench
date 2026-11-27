@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import sys
@@ -43,19 +44,30 @@ def child(args):
     args.output.mkdir(parents=True, exist_ok=False)
     workspace = args.output / 'workspace'
     (workspace / 'corpus').mkdir(parents=True)
-    (workspace / 'corpus/probe.md').write_text('Independent synthetic document for bridge acceptance.\n')
+    proof = secrets.token_hex(16)
+    (workspace / 'corpus/probe.md').write_text(
+        f'Independent synthetic document for bridge acceptance.\nbridge-proof={proof}\n')
 
     def response(messages, tools, tool_choice, config):
-        count = sum(m.role == 'tool' for m in messages)
+        results = [message for message in messages if message.role == 'tool']
+        count = len(results)
+        if count >= 1 and (f'bridge-stdout={proof}' not in results[0].text
+                           or 'exit_code=0' not in results[0].text):
+            raise RuntimeError('Bash stdout did not survive the Pi/Inspect model round trip')
+        if count >= 2 and (f'bridge-proof={proof}' not in results[1].text
+                           or '"doc_id":"probe"' not in results[1].text):
+            raise RuntimeError('Read body and document ID did not survive the Pi/Inspect model round trip')
         if count == 0:
             call = ToolCall(id='isolation', function='bash', arguments={
                 'command': (
                     'test -r /workspace/corpus/probe.md && test ! -e /mnt/afs '
                     '&& test ! -e /root/.codex && test ! -w /usr/bin '
                     '&& test ! -w /workspace/corpus && touch /tmp/bridge-probe '
-                    '&& test -f /scratch/tmp/bridge-probe && rg -q Independent /workspace/corpus/probe.md'
+                    '&& test -f /scratch/tmp/bridge-probe && rg -q Independent /workspace/corpus/probe.md '
+                    f"&& printf 'bridge-stdout={proof}\\n'"
                     if agent_runtime is not None else
-                    'test -r /workspace/corpus/probe.md && test ! -e /mnt && test ! -e /root && test ! -e /var/tmp'
+                    'test -r /workspace/corpus/probe.md && test ! -e /mnt && test ! -e /root && test ! -e /var/tmp '
+                    f"&& printf 'bridge-stdout={proof}\\n'"
                 ),
                 'timeout_seconds': 10}, type='function')
         elif count == 1:
@@ -63,13 +75,16 @@ def child(args):
                             type='function')
         else:
             call = None
-        message = ChatMessageAssistant(content='' if call else '{"ranked_doc_ids":["probe"]}',
+        final = '{"ranked_doc_ids":["probe"]}'
+        if not call and any('case=q0;' in message.text for message in messages if message.role == 'user'):
+            final = f'```json\n{final}\n```'
+        message = ChatMessageAssistant(content='' if call else final,
                                        tool_calls=[call] if call else None)
         return ModelOutput(model='mockllm/bridge-probe',
             choices=[ChatCompletionChoice(message=message, stop_reason='tool_calls' if call else 'stop')],
             usage=ModelUsage(input_tokens=100, output_tokens=10, total_tokens=110))
 
-    samples = [Sample(id=f'q{i}', input='Synthetic bridge startup acceptance; no benchmark query',
+    samples = [Sample(id=f'q{i}', input=f'Synthetic bridge startup acceptance; case=q{i}; no benchmark query',
                       metadata={'task': 'bridge_probe', 'query_id': f'q{i}', 'workspace': str(workspace)})
                for i in range(args.samples)]
     pool = BridgePortPool(args.port, args.samples)
@@ -108,6 +123,8 @@ def child(args):
                 or len(sample.model_usage) != 1 or model_requests != 3):
             raise RuntimeError(f'Bridge/tool/final acceptance failed: {sample.id}')
         records.append(dict(id=sample.id, valid=True, read_receipts=1, bash_exit_code=0,
+                            bash_output_roundtrip_verified=True, read_output_roundtrip_verified=True,
+                            final_output_adapter=result.get('final_output_adapter'),
                             model_requests=model_requests, provider='mockllm', external_model_calls=0))
     if len(records) != args.samples:
         raise RuntimeError('Missing probe samples')

@@ -1,131 +1,284 @@
 # DCI-Bench Lite / Full 执行说明
 
-本版固定为10领域 × 中英双语，共20任务；每任务开发10题、正式50题，Smoke取开发集1题。Lite=200、Full=1000。正式集共1,000 query，两档2,000次执行；开发集每配置400次执行。旧500档、原始语料与历史结果保持独立。
+2026-11-18 起，文档评测采用 `dci-document-pool-v3-unbudgeted` 运行协议。
+候选数据仍使用已有的 `document-pool-v2-lite` / `document-pool-v2-full` 清单：
+Lite 每题 200 篇，Full 每题 1,000 篇；20 个任务、每任务 50 道正式题，合计 2,000 次执行。
+本次不重新抽样、检索、生成数据池或改写历史评测结果。代码轨保留独立契约。
 
-当前进展见[详细报告](project-progress-20261028/index.html#benchmark-v2)和[简短报告](project-progress-20261028/progress.md)。代码与CPU验证不能替代模型质量、吞吐和费用标定；未补齐的原生双语任务会阻止正式启动。
+## 新运行策略
 
-## Qwen3.8-27B：4×RTX 5090 全流程
+- 移除累计输入＋输出 token 预算、32k/64k/96k 标定与预算选择。
+- 移除动态预留、低预算收尾、重复调用触发收尾、强制阅读调度，以及 12 轮搜索 / 24 次工具调用限制。
+- 模型自行搜索、阅读并提交答案。仍要求至少一次非空 `read` 凭据、存在的文档 ID 和合法 JSON；自然提交失败后最多一次修复，修复时关闭工具。
+- 单题保护上限为 **1,000,000 个轨迹 token、3,600 秒**。触及保护上限直接失败并保留轨迹，不再提示模型提前收尾。计时包含样本执行链的等待和初始化。
+- 取消统一的单次 1,024 token 输出限制，不向模型服务发送统一 `max_tokens`。服务自身的输出和上下文容量仍然有效；Qwen 当前部署上下文仍为 65,536，100 万轨迹保护上限不会扩展其上下文。上下文溢出如实报告，不压缩、截断或偷偷删除历史。
+- 工具输出仍限制为 8 KiB，Bash 调用保留默认 10 秒、最多 60 秒的执行限制；语料只读、禁网、每题独立工作目录及评分标签隔离均保留。
 
-在 4 卡 5090 节点、仓库根目录运行：
+`execution_policy` 进入协议、启动计划和结果身份。旧预算运行不能作为新协议续跑，也不能将旧成绩改标为新协议成绩。旧冻结配置与结果中的预算字段是历史记录。
 
-```bash
-CUDA_VISIBLE_DEVICES=0,1,2,3 \
-CONCURRENCY=4 PREFLIGHT_CONCURRENCY=4 \
-VLLM_GPU_MEMORY_UTILIZATION=0.80 \
-DCI_RUNTIME_CONFIG="$PWD/configs/runtime/frozen-debian13.json" \
-DCI_RUNTIME_BUNDLE="$PWD/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar" \
-DRY_RUN=0 bash scripts/launch_benchmark20_qwen38_5090.sh --full
-```
+## 轨迹长度与 API 花费
 
-入口使用 `benchmark_v2_20261103_v1`（`/mnt/afs2/202611/embedding_models/dci-bench/eval_data/`），固定 Qwen3.8-27B BF16、TP=4、context=65536、GDNWarmupWorker、max_num_batched_tokens=2048。它先检查主机 Bubblewrap、准备 Frozen 缓存并探测 Debian 内工具，然后分别预检 dev/test 数据及 Inspect 沙箱；全部通过才启动模型。指定的离线 Bundle 必须已在目标节点可用；已有有效缓存时可复用。
+`trajectory_tokens` 采用最后一次完整模型请求的 `input + output`，方法标记为
+`final_request_input_plus_output`。当前协议不压缩历史，所以历史消息只在这次完整请求中计一次；计数采用模型服务的原生 usage，包含它计入的提示模板和输出开销。
 
-模型只加载一次：依次执行 dev 32k/64k/96k（每组 400 次，共 1,200 次），调用既有预算选择逻辑，再以选中预算执行 test（1,000 个独立 query × Lite/Full，共 2,000 次）。无预算通过、数据/代码/后端身份不一致或正式门槛失败时停止；不会绕过门槛继续 test。完整成功共 3,200 次 benchmark 执行，另有服务预热请求。现有 smoke 默认行为保持为 40 次。
+若运行在工具执行后或模型请求中途失败，最后一次已完成请求未必覆盖完整轨迹；这时完整轨迹长度记为未知，原始消息与逐次用量仍保留用于审计。
 
-`CONCURRENCY=4|8|16` 同步控制 vLLM `max_num_seqs`、预热、Inspect 桥接端口范围和题目并发；TP 始终为 4，不表示每卡一个独立模型。默认先用 4；8/16 的目标硬件吞吐及显存稳定性需实测。每个 task/tier 依次运行，内部 query 并发，不能把 40 个 task/tier 数量乘入并发。三组标定和正式执行使用同一并发数。
+`usage` / `usage_summary` 另外保留每次 API 请求的输入、输出、缓存用量，供账单核算和审计。它们会重复包含重新发送的历史，**不再用于控制搜索或终止样本**，也不能当成完整轨迹长度。缺少可靠用量时相应指标为未知，不能假定为零。
 
-`PREFLIGHT_CONCURRENCY=1|2|4|8|16` 仅控制 CPU 数据预检，不改变模型并发；全流程 dev/test 各 40 个检查任务。建议先用 4，磁盘允许时可单独调至 8。
+轨迹保护在每次模型响应后检查原生用量，不预留“收尾预算”。若服务没有返回可靠用量，该次轨迹长度及 token 保护检查标为不可用，1 小时时间保护仍有效；不会因此把本来合法的检索答案判错。
 
-输出每次新建于 `results/Qwen3.8-27B/benchmark-v2-full-runs/<UTC>-<random>/`，保留 `launcher.log`、`server.log`、`backend.json`、`dev-{32000,64000,96000}/summary.json`、`budget-selection.json` 和 `test/summary.json`。失败时保留已有产物；重启此 shell 会创建新运行，不会自动恢复整条流程。
+报告以 F1 为主要检索效果指标，并保留 Recall、nDCG、有效率、失败原因、轨迹长度、费用和执行时间。F1 沿用实际返回窗口口径：`2 × 命中数 / (返回数 + 正例数)`；失败样本按零计入主指标。不同模型的 tokenizer 不同，token 长度是模型原生的描述性指标。
 
-默认 `DRY_RUN=1` 仅输出 test 计划，其中 64k 是待标定的占位预算，不加载模型；在上述命令末尾加 `--preflight-only` 可只跑 CPU 数据/沙箱预检。运行期间保持代码与配置不变，以免标定与正式执行的源码指纹不一致。
+API 费用依据实际 provider usage 与明确记录的报价核算，缓存拆分未知时使用注明口径的估算；缺失 usage 或报价时不能声称已得到确切费用。费用统计与轨迹保护上限是两套独立概念，不能用“100 万轨迹 token”推算累计 API 用量的上界。
 
-## 数据与采样
+## 按模型和任务列表评测
 
-`configs/benchmark_v2.json`固定领域、来源资格和采样数量。`dci_bench/data/benchmark_v2.py`提供采样策略接口，默认random无放回、seed 42；固定输入排序并记录算法版本、输入摘要、同源组及最终ID。新增策略在数据准备阶段注册，执行器始终读取冻结清单。
-
-先做资格过滤、去重、同源与平行组隔离，再采样。Lite和Full使用相同query，候选池保留全部正例，按固定排名补齐且Lite嵌套在Full中。2026-11-16 起新版配置要求每题正例为 **1–10 篇**，超过10篇的整题在抽样前排除，不能截断其正例；20项任务统一重新按seed42抽样。旧冻结配置未声明此规则时仍按历史200篇上限验收，以保留旧实验的可复现性。数量不足或来源不合格时显式阻塞，不能用译本替代原生缺格、复制文档或缩小正式集。
-
-数据准备仅生成抽样后的元数据，引用既有共享语料；执行时复制本题候选正文并核对hash。当前已准备的13任务可直接审计和预检：
+统一入口为 `python -m dci_bench`；在仓库中 `pip install -e .` 后也可使用
+`dci-bench`。默认只输出计划，默认 split 为 `smoke`。显式添加 `--execute`
+才执行模型评测，`--preflight-only` 只做 CPU 预检。
 
 ```bash
 PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
-export PATH=/mnt/afs/250010100/miniconda/envs/dci-bench/bin:$PATH
-export LD_LIBRARY_PATH=/mnt/afs/250010100/miniconda/envs/dci-bench/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-SUITE=/mnt/afs2/202609/embedding_models/dci-bench/eval_data/benchmark_v2_20261029_v1
-$PY scripts/prepare_benchmark_v2.py audit --output "$SUITE"
-$PY scripts/run_benchmark_v2.py --suite "$SUITE" --split smoke --allow-partial
-$PY scripts/run_benchmark_v2.py --suite "$SUITE" --split smoke --allow-partial \
-  --preflight-only --output results/benchmark-v2/data-preflight
+
+# 查看当前 20 个任务 ID，以及可自动启动的本地模型。
+$PY -m dci_bench --list-tasks --list-models
+
+# 两个任务的 dev 计划：2 × 10 × Lite/Full = 40 次执行。
+$PY -m dci_bench --model Qwen3.8-27B \
+  --tasks scientific_zh enterprise_zh --split dev
+
+# 预检；按需要设置下文的 Frozen runtime 环境变量。
+$PY -m dci_bench --model Qwen3.8-27B \
+  --tasks scientific_zh enterprise_zh --split dev --preflight-only
+
+# 首次执行，目录必须尚不存在。MiniCPM 可将模型参数改为 MiniCPM5-2B。
+CUDA_VISIBLE_DEVICES=0,1,2,3 $PY -m dci_bench --model Qwen3.8-27B \
+  --tasks scientific_zh enterprise_zh --split dev --execute \
+  --output results/Qwen3.8-27B/selected-dev-v1
+
+# 同目录恢复，保留相同任务、模型、split、源码和 runtime。
+CUDA_VISIBLE_DEVICES=0,1,2,3 $PY -m dci_bench --model Qwen3.8-27B \
+  --tasks scientific_zh enterprise_zh --split dev --execute \
+  --output results/Qwen3.8-27B/selected-dev-v1 --resume
+
+# 任意已有服务：model 必须与 backend manifest 的 model_key 相同。
+# 本地服务可不传 prices；remote_api 仍需明确报价。
+$PY -m dci_bench --model MyModel --tasks medical_en,medical_zh \
+  --split test --backend-manifest /path/to/new-backend.json \
+  --prices /path/to/prices.json --execute --output results/MyModel/medical-test
 ```
 
-新增来源后，用`prepare_benchmark_v2.py prepare --catalog <catalog.json> --config configs/benchmark_v2.json --seed 42 --output <新目录>`准备新版本；已有目录不可覆盖。
+`--tasks` / `--task` 支持单任务、空格列表、逗号列表和重复传参；同名任务只执行一次，
+拼写错误、空任务会报错。省略任务列表仍选择全部 20 个任务。`--full` 等价于
+`--split test`，二者不能同时传；它也可与 `--tasks` 组合。`smoke` / `dev` / `test`
+分别保持每任务 1 / 10 / 50 道冻结题目，每个任务均运行 Lite/Full。
 
-默认命令仅输出计划。`--preflight-only`检查数据与运行清单，不调用模型，也不代表完成沙箱验收。实际沙箱CPU验收可用`check_benchmark_v2.py --suite "$SUITE" --task finance_en --output <新目录>`；它使用本机脚本化HTTP provider，执行开发集两档、真实Bubblewrap和结果发布，并检查恢复不重复请求。沙箱依赖先运行`bash scripts/ensure_pool_smoke_tools.sh`检查并补齐。
+任务子集只预检、执行所选任务的数据池；整个冻结清单的哈希、采样与跨任务题组隔离仍校验。
+子集 test 要求所选任务全部 ready；其他任务未就绪不阻止明确选择的子集 test。
+整套正式 test 的 20 任务完整性要求保持不变。结果中的 `selected_tasks`、`excluded_tasks`
+明确记录范围；子集的 `complete_scope` 为 false，宏平均仅覆盖所选任务，不能当成整套成绩。
+改变任务列表后不能在同一目录续跑；列表顺序、逗号写法和同名重复不改变规范化后的任务身份。
 
-数据预检默认同时运行 4 个独立 task/tier 子进程，可用 `--preflight-concurrency 1|2|4|8|16` 调整；它与模型评测的 `--concurrency` 独立。各任务保留 `logs/<task>-<tier>.log`，控制台逐项报告完成进度，全部通过后才写入 `preflight.json`（含并发数和本次耗时）。单项启动后最多 600 秒；失败、超时或中断会停止派发并清理在途进程。数据、协议和 Frozen runtime 校验仍逐项执行，runtime 缓存锁及共享磁盘可能限制加速比例。
+Python 接口与相同入口共享执行、结果及恢复逻辑，`run()` 会开始真实评测并返回 summary：
 
-## 协议与运行
+```python
+from dci_bench import DCIBench, get_tasks
 
-两个profile为`document-pool-v2-lite`、`document-pool-v2-full`。默认64,000累计输入＋输出token，缓存输入同样计入协议；上下文65,536、单次输出1,024、工具输出8KiB、默认无单题时间上限；耗时仅作参考。最多12轮搜索／读取、24次工具执行，另留提交和一次修复；提交与修复均消耗累计预算。32k／64k／96k通过`--token-budget`选择并纳入运行指纹。
-
-2026-11-14 修订为 `document-pool-v2-tokenizer-finalize-v3`。已知消息、工具定义和控制提示先经过与 Inspect 相同的转换，再调用当前 vLLM 的 CPU `/tokenize` 接口计数。预测只对尚未生成的模型输出和未来工具结果保留增长量，不再把已知文本按 UTF-8 字节计 token，也不再给每次未来请求叠加 4096 safety tokens。V2 的 ID 错误反馈使用固定短提示；最终回答和一次修复均保留，最终阶段始终禁用工具。
-
-`control_events[].forecast` 记录立即收尾的 `finalReserve`、尚无正文证据时先读取再收尾的 `requiredReadReserve`，以及继续一次搜索所需的 `reserve`。未来工具返回按每次最多 8192 字节、最近一轮工具调用数量（至少一次）预测，必需读取按一次返回预测；未知输出沿用 1024 token 上限，并保留 32 token 的边界余量。这不是任意多工具数组都能成功收尾的保证。每次模型请求，包括自动连续的工具轮，都用准确输入计数加输出上限检查累计余额与上下文；实际 usage 继续记账。`token_checks` 记录预测输入、实际输入与差值，差值非零会停止，不能静默回退到字节估算。
-
-早期版本会过晚收尾，随后动态预留版本又因叠加字节上界而过早停止；v3 同时回归这两类问题。有效率与 Recall 必须重新标定，不能把旧 dev 结果或只补跑的失败样本混入新版标定。`repair_attempts` 与 `repair_reasons` 只记录通过请求前检查并进入调用的修复；预算或截止时间拦截的修复不计作已尝试。99% 有效率门槛、评分及各档预算保持不变。
-
-Qwen 启动器及 `run_benchmark_v2.py` 的 vLLM 路径自动从后端身份设置计数服务，无需修改原命令。启动器在预热后额外检查 search/read/final/repair 四种合成请求，保存 `tokenizer-preflight.json`，不一致则不进入 benchmark。直接调用底层 Pi 时须配置 `DCI_TOKEN_COUNT_BASE_URL`、`DCI_TOKEN_COUNT_MODEL`、`DCI_TOKEN_COUNT_PYTHON`。当前计数适配器针对 Inspect OpenAI-compatible → vLLM；其他服务需要相同模型的兼容计数接口，未验证的远程服务不能以此宣称 v3 可用。
-
-v3 的本机离线回归使用封存的 `20261114T081056Z-0mysDb` smoke：40 题共 230 次请求的输入计数与原服务 usage 精确一致；40 个旧 forced-final 状态均允许继续一次搜索，最小剩余余量为 11,459 token。旧 `20261113T140604Z-Ap4MVU/dev-96000` 的 `legal_zh/dev-lite/00057` 收尾状态下，新 final＋repair 预留为 27,435，低于剩余 27,982；还会提前要求读取。测试位于 Pi `scripts/token-budget.test.ts`，并包含 32k/64k/96k 的真实 Bubblewrap＋脚本化 HTTP 状态机检查。这些检查不生成新的模型搜索结果，也不证明 Recall 或新一轮 GPU Smoke 已通过。离线模式直接使用冻结 `tokenizer.json`，避免不同 Transformers 版本重建预分词器造成漂移；正式执行只使用服务自身计数。
-
-修复后的低成本验证包括 `tests.test_document_pool_v2_budgets`、Pi `scripts/dci-run.test.ts` 和真实 Frozen Bubblewrap 测试。CPU 脚本化回答能检查 XML 回答进入修复且不执行工具，但不能证明 Qwen 的 XML 输出率下降，也不能证明正式门槛通过。真实模型验收先将上方启动命令末尾的 `--full` 去掉，运行 40 次 Smoke；通过后以新目录重跑三档完整 dev 标定。相同历史的服务兼容性对照应保留原始请求与响应，比较当前省略工具字段和显式 `tools: [], tool_choice: "none"`；旧 `prepare_harness_final_replay.py` 针对 v1 profile，不能直接拿来回放此次 v2 失败。
-
-本次另准备了 `results/harness-validation/v2-finalize-v2-20261114-wire-replay/`：从 `legal_zh` 的 `00057`、`00061` 封存轨迹重建最终请求，校验旧协议哈希，每题仅工具字段有两个变体，共 4 次请求。它们不是当时抓取的原始下游请求，直连 vLLM 也不经过 Inspect，只用于隔离字段形状的影响。原服务已启动时运行以下命令；默认 dry run 不发送请求，明确设置 `DRY_RUN=0` 才执行，并将响应写入新的随机目录：
-
-```bash
-bash results/harness-validation/v2-finalize-v2-20261114-wire-replay/run-replay.sh
-# 在同配置 Qwen3.8-27B 服务上执行四次收尾请求：
-DRY_RUN=0 bash results/harness-validation/v2-finalize-v2-20261114-wire-replay/run-replay.sh http://127.0.0.1:29099/v1
+print(get_tasks())
+evaluation = DCIBench(
+    tasks=["scientific_zh", "enterprise_zh"],
+    # 可省略 suite，默认使用 BENCHMARK_SUITE 或 20261116 pos10 冻结套件。
+    suite="/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1",
+)
+summary = evaluation.run(
+    model="Qwen3.8-27B",
+    split="dev",
+    output_folder="results/Qwen3.8-27B/python-selected-dev-v1",
+    # 续跑添加 resume=True；其他已有模型添加 backend_manifest 和按需 prices。
+)
 ```
 
-每任务、每档位一个batch，内部query并发且Pi会话独立。运行器复用常驻模型服务及一次准备的Inspect工具包；工作区预取默认由新版运行器启用，`DCI_WORKSPACE_PREFETCH_BATCH_SIZE`不超过并发数，可用`DCI_WORKSPACE_PREFETCH_MAX_BYTES`约束正文占用。逐bash Bubblewrap隔离、候选精确隔离与复制后的正文hash验证保留。逐query记录准备、等待、桥启动、Pi执行与清理时间，以及沙箱校验、预检和bash调用耗时；bash耗时包含命令执行，不能当作纯沙箱开销。
+本地 preset 使用各自启动器，Qwen 和 Gemma 4 使用 vLLM、MiniCPM 使用 SGLang；不会自动下载模型。
+统一入口默认选用 `benchmark_v2_20261116_pos10_v1`，可通过 `--suite` / `BENCHMARK_SUITE`
+覆盖。原有两个启动脚本也接受 `--tasks` 和 `--split`，且保持原有默认 split 和套件。
+本地 preset 的 summary 位于 `<output>/<split>/summary.json`；传入 backend manifest
+直接使用服务时位于 `<output>/summary.json`。Python 接口自动读取对应路径。
 
-模型服务由既有部署入口启动一次，随后提供审计过的`backend.json`；上下文须为65,536，本地服务`max_num_seqs`须覆盖并发数。API后端使用`build_api_manifest`记录provider、固定模型版本及endpoint；密钥通过`DCI_API_KEY`环境变量传入。远程API必须支持本协议的工具调用、temperature/seed与usage回传；实际兼容性以Smoke验证为准。
+## Qwen3.8 27B / Qwen3.6 35B-A3B：4×RTX 5090、16任务
+
+两个 preset 分别使用 `/mnt/afs2/202610/Qwen3.8-27B` 和
+`/mnt/afs2/202611/embedding_models/dci-bench/pretrained_models/Qwen3.6-35B-A3B`。
+均使用已有 `dci-vllm-qwen38` 环境和 GDN warmup：TP=4、BF16、65,536 上下文、
+并发4；默认启用 `--enable-prefix-caching --mamba-cache-mode align`，无累计 token 预算。
+缓存参数写入 `backend.json` 并参与续跑校验。任务、数据集和 Frozen runtime 与下文 Gemma 的16任务保持一致，
+每个模型执行1,600条，两个模型使用不同结果目录。同一组4张卡上分开运行两个模型。
 
 ```bash
-# 服务常驻后先跑Smoke；缺格时仅Smoke/dev允许显式 --allow-partial。
+cd /mnt/afs/250010100/zxp/dci-bench
+PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
+export BENCHMARK_SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1
+export DCI_RUNTIME_CONFIG="$PWD/configs/runtime/frozen-debian13.json"
+export DCI_RUNTIME_BUNDLE="$PWD/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar"
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}"
+export VLLM_GPU_MEMORY_UTILIZATION=0.80
+TASKS=(argumentation_en argumentation_zh enterprise_en finance_en finance_zh
+       general_qa_en general_qa_zh legal_en legal_zh medical_en medical_zh
+       scientific_en software_en software_zh web_en web_zh)
+
+# 每次选择一个模型；两行不能作为两个并行作业同时占用同一组卡。
+MODEL=Qwen3.8-27B
+# MODEL=Qwen3.6-35B-A3B
+RUN="results/$MODEL/test16-unbudgeted-20261123-v2-prefixcache"
+
+# 首次启动；RUN 必须尚不存在。去掉 --execute 可只看计划。
+"$PY" -m dci_bench --model "$MODEL" --tasks "${TASKS[@]}" \
+  --split test --concurrency 4 --execute --output "$RUN"
+
+# 中断后：在相同代码、数据、模型和环境下恢复相同目录。
+"$PY" -m dci_bench --model "$MODEL" --tasks "${TASKS[@]}" \
+  --split test --concurrency 4 --execute --output "$RUN" --resume
+```
+
+恢复时保留原 `backend.json` 和 `test/launch.json`，启动日志写入 `resume-attempts/`。
+已封存的样本会复用，未封存的样本重新执行。旧的64k/96k累计预算结果不能接到本轮。
+缓存关闭的 `test16-unbudgeted-20261123-v1` 目录保留原样；配置及源码身份发生变化，不能用
+`--resume` 把它们接到开启缓存的 v2。后续恢复 v2 时仍使用相同 v2 目录及 `--resume`。
+vLLM 0.17 的 Qwen GDN 前缀缓存使用 `align` 模式；官方仍标为实验性，实际缓存命中率、
+稳定性和提速需在重启后的四卡服务上验证，CPU 检查不能替代GPU验证。
+参考：[vLLM 0.17 参数](https://docs.vllm.ai/en/v0.17.0/configuration/engine_args/#--mamba-cache-mode)、
+[Qwen 部署说明](https://github.com/vllm-project/recipes/blob/main/Qwen/Qwen3.5.md#configuration-tips)。
+启动器先做数据与沙箱预检，再检查GPU、GDN、模型服务及真实工具调用链路；门禁失败时停止。
+本轮的命令准备和模拟续跑检查没有启动GPU推理。
+
+## Gemma 4 31B IT：4×RTX 5090
+
+`gemma-4-31B-it` preset 使用本地 `/mnt/afs/share/gemma-4-31B-it`，复用已有
+`dci-vllm-minicpm5` 环境中的 vLLM 0.19.1；该环境已包含 Gemma 4 模型及解析器。
+部署为 TP=4、BF16、65,536 上下文、默认并发4，工具和推理解析器均为 `gemma4`。
+启动前执行数据与沙箱预检；服务加载后先通过 HTTP 预热，再用真实 Pi→Inspect→模型→Bash/read→最终排名链路验收才开始评测。
+2026-11-19 的 v1 已实际运行，但发现了下文的 harness 缺陷；该轮不能作为可靠的模型能力成绩。
+
+下面排除 BM25 高分的 `encyclopedia_en`、`encyclopedia_zh`、`scientific_zh`、
+`enterprise_zh`，执行其余16任务的 test：每任务50题、Lite/Full，共1,600次。
+这是16任务子集，宏平均不代表20任务整套结果。
+先停止平台上仍占用 GPU 的旧 v1 作业，再启动新目录；修改源码不会修复旧进程中已经泄漏的端口池。
+
+```bash
+export DCI_RUNTIME_CONFIG="$PWD/configs/runtime/frozen-debian13.json"
+export DCI_RUNTIME_BUNDLE="$PWD/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar"
+PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
+TASKS=(argumentation_en argumentation_zh enterprise_en finance_en finance_zh
+       general_qa_en general_qa_zh legal_en legal_zh medical_en medical_zh
+       scientific_en software_en software_zh web_en web_zh)
+RUN=results/gemma-4-31B-it/test16-unbudgeted-20261119-v2-harnessfix
+
+# 首次启动；RUN 必须尚不存在。去掉 --execute 可仅查看计划。
+CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}" VLLM_GPU_MEMORY_UTILIZATION=0.85 \
+  "$PY" -m dci_bench --model gemma-4-31B-it --tasks "${TASKS[@]}" \
+  --split test --concurrency 4 --execute --output "$RUN"
+
+# 仅恢复本轮 v2；旧 v1 保留用于诊断，源码变化后不能接着续跑。
+CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}" VLLM_GPU_MEMORY_UTILIZATION=0.85 \
+  "$PY" -m dci_bench --model gemma-4-31B-it --tasks "${TASKS[@]}" \
+  --split test --concurrency 4 --execute --output "$RUN" --resume
+```
+
+2026-11-19 harness 审计确认了三个独立问题：
+
+- 英文已执行的 100 题中，97 题的完整 JSON 排名被包在单层 ` ```json ` 代码块内，旧解析器全部判为 `invalid_json`。仅解包后，97 题均通过严格 schema、对应 Lite/Full 候选池和 read 凭据校验。这是旧产物的反事实诊断，不是重算后的正式成绩。新解析器只接受完整的单层 JSON 代码块，记录 `final_output_adapter=json_code_fence` 并保留原始文本；多余字段、正文、多个代码块及无效 ID 仍拒绝。
+- 四条中文长链真实耗尽单题时间后，取消作用域再次中断 bridge 端口的清理。四个槽位陆续泄漏，后续题目没有请求模型却持续等待，GPU 因此空闲。现在端口归还在取消屏蔽区完成；取消回归要求四次超时后仍可同时获取全部四个槽位。
+- Inspect 0.3.260 将内部 `max_tokens` 错写为普通 `stop`。实际一条轨迹在 65,536 上下文边界输出了被截断的 Gemma 工具前缀，Pi 却尝试解析并修复它。版本受限的内存适配保留 `length` 语义，截断直接报告失败并保留输出，不再修复截断文本。
+
+Bash 反馈现在明确保留 stdout、stderr、退出码及状态；空输出会明确标注，退出码 1 保留为非致命非零状态，避免把 grep 无匹配混同于执行故障。没有新增重复次数限制、累计预算或强制收尾。四条中文重复搜索长链是否仍出现，需要修复后的真实模型运行验证；不能用 CPU 回归证明其已消失。
+
+启动器现在把 `model-harness-smoke/result.json` 保存到本次 attempt 目录。验收使用合成单文档、随机正文标记、实际并发及相同 Frozen runtime，确认 Bash 输出与 read 正文进入后续模型请求、最终排名合法；Pi/Inspect 原生 usage 双方可用时核对一致性，缺失时记为未知，不影响合法答案有效性。链路或答案验收失败即停止正式批次。它不加载测试问题或 qrels，也不测检索能力。`--serving-smoke-only` 仍只检查模型服务。
+
+正式批次每 30 秒输出一次 `batch_progress`，包含已封存题数、有效/无效数、失败分类、批次耗时及距最近完成的时间；`completed` 代表执行完成，不能当成有效答案数。修复后的运行必须使用新目录；旧 v1 结果、轨迹与失败证据保持原样。
+
+本轮修复的 CPU 验证包含 85 项 Python 定向回归、54 项通过的 Pi 定向测试、4/4 Frozen 并行链路样本和实际启动门禁的 HTTP 往返；2 项需历史本地 tokenizer 的 Pi 用例未运行。`npm run check:dci` 通过；全仓库 `npm run check` 仍被未修改的上游 model catalog 类型错误阻断。详见[诊断与验收记录](gemma4_harness_audit_20261119.json)。这些检查没有启动 GPU，不能替代修复后的 Gemma 质量评测。
+
+## Qwen3.8-27B：4×RTX 5090
+
+在仓库根目录、具备已有模型和冻结数据的 GPU 节点执行。下列命令使用已完成正例数量修订的数据套件：
+
+```bash
+export BENCHMARK_SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1
+export DCI_RUNTIME_CONFIG="$PWD/configs/runtime/frozen-debian13.json"
+export DCI_RUNTIME_BUNDLE="$PWD/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar"
+
+# 仅查看计划，不加载模型。
+DRY_RUN=1 bash scripts/launch_benchmark20_qwen38_5090.sh --full
+
+# CPU 数据和沙箱预检，不加载模型。
+bash scripts/launch_benchmark20_qwen38_5090.sh --full --preflight-only
+
+# 首次正式执行：指定一个尚不存在的新目录。
+CUDA_VISIBLE_DEVICES=0,1,2,3 CONCURRENCY=4 PREFLIGHT_CONCURRENCY=4 \
+VLLM_GPU_MEMORY_UTILIZATION=0.80 DRY_RUN=0 \
+bash scripts/launch_benchmark20_qwen38_5090.sh --full \
+  --run-dir results/Qwen3.8-27B/benchmark-v2-full-runs/unbudgeted-v1
+
+# 中断后恢复：保持同一环境、代码、模型和运行目录。
+CUDA_VISIBLE_DEVICES=0,1,2,3 CONCURRENCY=4 PREFLIGHT_CONCURRENCY=4 \
+VLLM_GPU_MEMORY_UTILIZATION=0.80 DRY_RUN=0 \
+bash scripts/launch_benchmark20_qwen38_5090.sh --full \
+  --resume-run results/Qwen3.8-27B/benchmark-v2-full-runs/unbudgeted-v1
+```
+
+启动器先做数据、Frozen runtime 和 Inspect 沙箱检查，再加载一次模型并预热、完成真实模型 harness 验收；通过后直接运行 test，不再执行三档预算标定或 `/tokenize` 预算预检。去掉 `--full` 可运行 40 次 smoke。预检成功不等于真实模型 smoke 或正式评测成功。
+
+`CONCURRENCY=4|8|16` 控制题目并发及服务接纳的并发序列；TP=4 仍是一份模型跨四张卡。40 个 task/tier 批次依次执行，每批内部并发。`PREFLIGHT_CONCURRENCY=1|2|4|8|16` 仅控制 CPU 数据预检。
+
+新目录保存启动记录、后端配置、服务日志及 `test/summary.json`。恢复时校验源码、模型、数据和运行策略身份，跳过已封存完成的样本，保留中断记录。新版不能恢复旧的 64k/96k 预算实验。
+
+## MiniCPM5-2B：SGLang
+
+`scripts/launch_benchmark20_minicpm5_5090.sh` 继续使用现有 SGLang 服务、BF16、TP=4 和 65,536 上下文。默认运行 400 次 dev，添加 `--full` 运行 2,000 次 test；二者均无累计预算、预算标定或 tokenizer 预检。
+
+```bash
+# 首次 dev；先按上文设置 Frozen runtime 环境。
+DRY_RUN=0 CUDA_VISIBLE_DEVICES=0,1,2,3 CONCURRENCY=4 \
+bash scripts/launch_benchmark20_minicpm5_5090.sh \
+  --run-dir results/MiniCPM5-2B/benchmark-v2-dev-runs/unbudgeted-v1
+
+# 同一轮恢复。
+DRY_RUN=0 CUDA_VISIBLE_DEVICES=0,1,2,3 CONCURRENCY=4 \
+bash scripts/launch_benchmark20_minicpm5_5090.sh \
+  --resume-run results/MiniCPM5-2B/benchmark-v2-dev-runs/unbudgeted-v1
+```
+
+`--preflight-only` 仅检查数据和沙箱；`--serving-smoke-only` 加载模型并发送合成请求。当前修改不代表已完成真实 GPU 模型评测。
+
+## 已有模型服务的直接入口
+
+准备与当前协议一致的新 backend manifest：生成时设置 `DCI_PROTOCOL_PROFILE=document-pool-v2-lite`，使生成配置记录 `max_tokens: null`。Lite/Full 共享生成配置。旧 manifest 若仍声明统一 1,024 输出限制，会因生成配置不一致被拒绝。
+
+```bash
+PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
+SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1
+
+# 已有服务先验收完整链路。目录必须不存在；Frozen 部署应添加相同 --runtime-config。
+DCI_PROTOCOL_PROFILE=document-pool-v2-lite $PY scripts/check_model_harness.py \
+  --backend-manifest /path/to/new-backend.json --concurrency 4 \
+  --output results/benchmark-v2/model-harness-smoke
+
 $PY scripts/run_benchmark_v2.py --suite "$SUITE" --split smoke \
-  --backend-manifest /path/to/backend.json --concurrency 4 \
-  --execute --output results/benchmark-v2/smoke
+  --backend-manifest /path/to/new-backend.json --concurrency 4 \
+  --execute --output results/benchmark-v2/unbudgeted-smoke
 
-# 比较4/8/16并发；每个输出目录唯一。
-$PY scripts/run_benchmark_v2.py --suite "$SUITE" --split dev \
-  --backend-manifest /path/to/backend.json --concurrency 8 --token-budget 64000 \
-  --execute --output results/benchmark-v2/dev-c8-64k
-$PY scripts/analyze_benchmark_v2.py compare-concurrency \
-  --reports /path/to/c4/summary.json /path/to/c8/summary.json /path/to/c16/summary.json \
-  --output results/benchmark-v2/concurrency-selection.json
-```
-
-并发比较输出完成query／小时、P95、失败率和GPU driver利用率；推荐有效率≥99%的最高实测吞吐配置；P95仅作参考，不设统一时间阈值。MIG或共享GPU的driver指标不等于本进程利用率，不可据此宣称GPU已充分利用。部分开发集只能用于工程诊断。
-
-## 质量、费用和正式启动
-
-固定并发后分别跑完整开发集32k／64k／96k，每档400次；用配对组bootstrap报告两档Recall差及95%区间。Lite和Full各自的20任务等权宏平均Recall下降均须≤2个百分点，并满足有效率≥99%，再选择最低预算；两档的提升与下降不能互相抵消。开发集选择结果不是等价性证明。
-
-```bash
-$PY scripts/analyze_benchmark_v2.py select-budget \
-  --reports /path/to/dev32/summary.json /path/to/dev64/summary.json /path/to/dev96/summary.json \
-  --output results/benchmark-v2/budget-selection.json
 $PY scripts/run_benchmark_v2.py --suite "$SUITE" --split test \
-  --backend-manifest /path/to/backend.json --concurrency 8 --token-budget 64000 \
-  --calibration /path/to/dev64/summary.json \
-  --budget-selection results/benchmark-v2/budget-selection.json \
-  --execute --output results/benchmark-v2/formal
+  --backend-manifest /path/to/new-backend.json --concurrency 4 \
+  --execute --output results/benchmark-v2/unbudgeted-test
 ```
 
-正式启动要求全20任务、完整开发标定、匹配的数据／代码／模型／并发／预算指纹、三组预算报告及其可复算的选择证据和成本门禁。本地按实测吞吐加20%预留报告预计耗时，默认不以耗时阻止启动；只有显式指定`--wall-time-limit-hours`时才执行作业时间保护；API正常正式执行≤¥800，探测及重试计入单模型≤¥1000总额。正式50题固定，门禁失败就停止。
+新入口不再接受 `--token-budget`、`--fixed-budget-reason`、`--budget-selection` 等旧预算启动参数。`select-budget` 分析子命令仅用于阅读历史预算实验。
 
-API执行额外传`--prices /path/to/prices.json`，字段为`currency: CNY`、`model_key`、`as_of`、`source`及每百万token的`input_per_million`、`output_per_million`、`cache_read_per_million`、`cache_write_per_million`。报价来源须含实际单价依据，换汇时记录汇率和日期；仓库不内置可能过期的市场价格。缓存拆分未知时保守估算；usage缺失时在当前batch结束后停止派发，保留该批预留额度，不能按免费处理。费用为provider usage乘固定报价，最终账单仍需核对供应商账单。
+## 数据、隔离与比较
 
-每个batch启动前按最大token单价预留费用；禁止隐式模型重试，失败／中断留痕。`--resume`仅允许同一配置；已发布query验证hash后跳过。中断的未知费用保留额度，重新执行会另计预留，避免低估花费。旧暂存轨迹归档，尝试日志与ledger保留。
+冻结采样仍为 seed 42。新版正例数量修订在采样前排除正例多于 10 篇的题目，不能截断正例。Lite/Full 使用相同问题、嵌套候选池；每题候选正文复制到独立目录并校验哈希，标签仅由宿主评分程序读取。
 
-API正式启动会自动计入三组开发预算报告中已记账或保留的费用；另须显式传`--prior-cost-cny <金额>`记录这三组之外的Smoke、并发探测等已发生费用，确无其他费用时传`0`。未知费用不能填零。启动前预测与运行中余额检查都包含这些前期费用；Inspect重试和底层SDK重试均关闭。
+Frozen Debian 13 提供固定 Bash 工具和系统库；Pi、Inspect、模型服务、受限 `read` 与评分在其外部。每次 Bash 调用启动 Bubblewrap，挂载同一份只读 RootFS 和本题文档，复用题内 scratch。此架构没有因预算修订而改变。
 
-报告分别输出Lite、Full的20任务等权宏平均、配对区间、领域与语言诊断分数、费用、耗时、失败率和阶段计时。失败query按零计入主指标。`analyze_benchmark_v2.py compare-models --left ... --right ... --output ...`仅比较同一冻结正式集和协议下的两模型结果；置信区间按同源组配对，不能把两档重复query当独立样本。
+模型对比必须使用同一冻结测试集、源码、并发及执行策略。历史预算成绩与新成绩分开报告。保存硬件配置、单题和整轮耗时；并发样本耗时不能相加充当整轮耗时。整轮 `--wall-time-limit-hours` 是可选作业保护，与每题 1 小时保护不同。
 
-## 硬件与执行时间参考
-
-`summary.json`中的`hardware_sessions`记录每次启动／续跑的运行器硬件，以及backend清单提供的模型服务端硬件（GPU型号、数量、显存、CPU、内存及采集时间）；`task_executions`通过`hardware_session`索引关联每批任务及其`elapsed_seconds`。单题耗时保留在`samples[].wall_seconds`，整轮耗时为`elapsed_seconds`；并行单题耗时不能相加充当整轮耗时，异常退出后恢复的整轮计时可能包含停机间隔。
-
-模型服务端记录来自`backend.runtime`；现有部署脚本通过`--runtime-info`传入，旧清单缺失的字段记为未知。远程API没有公开服务端配置时也标为未知。运行器本机的GPU清单不等于模型实际分配的GPU。硬件和耗时用于解释结果，不进入质量评分。`--wall-time-limit-hours <小时>`为可选作业保护，默认关闭；该参数记入启动指纹，中断结果保留供续跑。
+本次设计借鉴为任务留出充分运行资源的思路；并不声称复制 Terminal-Bench 的某个固定限额。Terminal-Bench 也强调资源条件改变需要重新运行和标记版本，见其[资源调整说明](https://www.tbench.ai/news/terminal-bench-4-0)和[超时与可比性说明](https://www.tbench.ai/news/leaderboard-integrity-and-timeouts)。

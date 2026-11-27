@@ -625,9 +625,12 @@ def _check_export_destination(output_suite: Path, release: Path, task: str) -> N
 
 def publish_bundle(bundle: dict, output: Path, *, specification: dict | None = None,
                    raw_snapshot: Path | None = None, policy: dict | None = None,
-                   parent_release: Path | None = None) -> dict:
+                   parent_release: Path | None = None,
+                   preserve_source_splits: bool = False) -> dict:
     """Validate and publish one immutable cleaned stage, including corpus-only stages."""
     from .quality import prepare_bundle, assign_splits
+    if type(preserve_source_splits) is not bool:
+        raise TypeError("preserve_source_splits must be a boolean")
     output = Path(output)
     _reject_symlink_path(output)
     if output.exists() or output.is_symlink():
@@ -682,6 +685,20 @@ def publish_bundle(bundle: dict, output: Path, *, specification: dict | None = N
     }
     if raw_manifest is not None:
         manifest["raw_manifest_sha256"] = file_digest(Path(raw_snapshot) / "source_manifest.json")
+    native_splits = None
+    if preserve_source_splits:
+        query_splits = {}
+        for row in cleaned["queries"]:
+            split = row.get("metadata", {}).get("split")
+            if not isinstance(split, str) or not split.strip():
+                raise ValueError("Preserving source splits requires query metadata.split")
+            query_splits[row["_id"]] = split
+        native_splits = {
+            "split_version": "dci-native-source-split-v1", "query_splits": query_splits,
+            "document_split_policy": "shared public retrieval corpus; documents are not training partitions",
+            "benchmark_query_roles": "assigned separately by the benchmark sampling manifest",
+        }
+        manifest["split_policy"] = "preserve-native-query-splits-with-shared-corpus"
     stage = output.parent / f".{output.name}.staging-{uuid.uuid4().hex}"
     stage.mkdir(parents=True, exist_ok=False)
     try:
@@ -693,7 +710,7 @@ def publish_bundle(bundle: dict, output: Path, *, specification: dict | None = N
                     stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n")
         write_json(stage / "qrels.json", cleaned["qrels"])
         write_json(stage / "audit.json", audit)
-        write_json(stage / "splits.json", assign_splits(cleaned))
+        write_json(stage / "splits.json", native_splits if native_splits is not None else assign_splits(cleaned))
         write_json(stage / "manifest.json", manifest)
         write_json(stage / "_COMPLETE.json", {"schema_version": PIPELINE_VERSION, "files": _inventory(stage)})
         verify_release(stage)

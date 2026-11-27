@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Current 20-task Lite/Full smoke or calibrated full run. Default: plan only.
+# Qwen Lite/Full unbudgeted run on four RTX 5090 GPUs. Default: plan only.
 set -Eeuo pipefail
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,43 +11,72 @@ SERVING_PY="$SERVING_ENV/bin/python"
 SUITE="${BENCHMARK_SUITE:-/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261103_v1}"
 
 FULL=0
+MODEL_KEY=Qwen3.8-27B
 MODE=run
-FIXED_BUDGET=''
+SPLIT=''
+SPLIT_SET=0
+TASK_ARGS=()
+TASK_VALUES=()
 REQUESTED_RUN_DIR=''
 RESUME_RUN=''
 while (( $# )); do
   arg="$1"
   shift
   case "$arg" in
-    --full) FULL=1 ;;
+    --model)
+      (( $# )) || { echo '--model requires Qwen3.8-27B or Qwen3.6-35B-A3B' >&2; exit 2; }
+      case "$1" in
+        Qwen3.8-27B|Qwen3.6-35B-A3B) MODEL_KEY="$1" ;;
+        *) echo 'Unsupported Qwen model preset' >&2; exit 2 ;;
+      esac
+      shift ;;
+    --full)
+      [[ "$SPLIT_SET" == 0 ]] || { echo '--full cannot be combined with --split' >&2; exit 2; }
+      FULL=1 ;;
+    --split)
+      (( $# )) || { echo '--split requires smoke, dev or test' >&2; exit 2; }
+      [[ "$FULL" == 0 && "$SPLIT_SET" == 0 ]] || { echo '--split cannot be repeated or combined with --full' >&2; exit 2; }
+      case "$1" in smoke|dev|test) SPLIT="$1" ;; *) echo '--split must be smoke, dev or test' >&2; exit 2 ;; esac
+      SPLIT_SET=1
+      shift ;;
+    --tasks|--task)
+      TASK_ARGS+=("$arg")
+      task_count=0
+      while (( $# )) && [[ "$1" != -* ]]; do
+        TASK_ARGS+=("$1")
+        TASK_VALUES+=("$1")
+        task_count=$((task_count + 1))
+        shift
+      done
+      (( task_count > 0 )) || { echo "$arg requires at least one task" >&2; exit 2; }
+      ;;
     --run-dir|--resume-run)
       (( $# )) || { echo "$arg requires a directory" >&2; exit 2; }
       if [[ "$arg" == --run-dir ]]; then REQUESTED_RUN_DIR="$1"; else RESUME_RUN="$1"; fi
       shift ;;
     --token-budget)
-      (( $# )) || { echo '--token-budget requires 32000, 64000 or 96000' >&2; exit 2; }
-      FIXED_BUDGET="$1"
-      shift
-      case "$FIXED_BUDGET" in 32000|64000|96000) ;; *) echo 'Invalid token budget' >&2; exit 2 ;; esac ;;
+      echo '--token-budget was removed for unbudgeted document evaluation' >&2
+      exit 2 ;;
     --preflight-only|--serving-smoke-only)
       [[ "$MODE" == run ]] || { echo 'Choose one diagnostic mode' >&2; exit 2; }
       MODE="$arg" ;;
-    *) echo 'Usage: DRY_RUN=0 bash scripts/launch_benchmark20_qwen38_5090.sh [--full [--token-budget 64000]] [--run-dir DIR | --resume-run DIR] [--preflight-only|--serving-smoke-only]' >&2; exit 2 ;;
+    *) echo 'Usage: DRY_RUN=0 bash scripts/launch_benchmark20_qwen38_5090.sh [--model Qwen3.8-27B|Qwen3.6-35B-A3B] [--full | --split smoke|dev|test] [--tasks TASK [...]] [--run-dir DIR | --resume-run DIR] [--preflight-only|--serving-smoke-only]' >&2; exit 2 ;;
   esac
 done
-if [[ -n "$RESUME_RUN" ]]; then
-  [[ -z "$REQUESTED_RUN_DIR" && "$FULL" == 1 && -n "$FIXED_BUDGET" && "$MODE" == run ]] || {
-    echo '--resume-run requires --full --token-budget and cannot be combined with --run-dir or diagnostics' >&2
-    exit 2
-  }
+if [[ "$FULL" == 1 ]]; then
+  SPLIT=test
+else
+  SPLIT="${SPLIT:-smoke}"
 fi
-if [[ -n "$FIXED_BUDGET" && "$FULL" != 1 ]]; then
-  echo '--token-budget requires --full' >&2
+if [[ -n "${DCI_DOCUMENT_TOKEN_BUDGET+x}" ]]; then
+  echo 'DCI_DOCUMENT_TOKEN_BUDGET was removed for unbudgeted document evaluation' >&2
   exit 2
 fi
-fixed_args=()
-if [[ -n "$FIXED_BUDGET" ]]; then
-  fixed_args=(--fixed-budget-reason "User-requested fixed cumulative budget: $FIXED_BUDGET tokens")
+if [[ -n "$RESUME_RUN" ]]; then
+  [[ -z "$REQUESTED_RUN_DIR" && "$MODE" == run ]] || {
+    echo '--resume-run cannot be combined with --run-dir or diagnostics' >&2
+    exit 2
+  }
 fi
 CONCURRENCY="${CONCURRENCY:-4}"
 case "$CONCURRENCY" in 4|8|16) ;; *) echo 'CONCURRENCY must be 4, 8 or 16' >&2; exit 2 ;; esac
@@ -68,21 +97,27 @@ unset PYTHONHOME NODE_PATH NODE_OPTIONS KV_CACHE_DTYPE VLLM_NVFP4_GEMM_BACKEND
 export NO_PROXY="${NO_PROXY:-},localhost,127.0.0.1,::1"
 export no_proxy="$NO_PROXY"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}"
-export MODEL_PATH=/mnt/afs2/202610/Qwen3.8-27B SERVED_MODEL_NAME=Qwen3.8-27B
+export MODEL_PATH=/mnt/afs2/202610/Qwen3.8-27B
+if [[ "$MODEL_KEY" == Qwen3.6-35B-A3B ]]; then
+  export MODEL_PATH=/mnt/afs2/202611/embedding_models/dci-bench/pretrained_models/Qwen3.6-35B-A3B
+fi
+export SERVED_MODEL_NAME="$MODEL_KEY"
 export TENSOR_PARALLEL_SIZE=4 MAX_MODEL_LEN=65536 DTYPE=bfloat16
 export TOOL_CALL_PARSER=qwen3_coder REASONING_PARSER=qwen3 LANGUAGE_MODEL_ONLY=1
 export VLLM_HOST=127.0.0.1 VLLM_PORT="${VLLM_PORT:-29099}"
-export DCI_TOKEN_COUNT_BASE_URL="http://127.0.0.1:$VLLM_PORT/v1"
-export DCI_TOKEN_COUNT_MODEL="$SERVED_MODEL_NAME" DCI_TOKEN_COUNT_PYTHON="$BENCH_PY"
 export VLLM_MAX_NUM_SEQS="$CONCURRENCY" VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.80}"
-export VLLM_MAX_NUM_BATCHED_TOKENS=2048 VLLM_EXTRA_ARGS=--enforce-eager
+export VLLM_MAX_NUM_BATCHED_TOKENS=2048
+# Qwen's GDN layers require aligned state checkpoints for prefix reuse.
+export VLLM_EXTRA_ARGS='--enforce-eager --enable-prefix-caching --mamba-cache-mode align --enable-chunked-prefill'
 export VLLM_WORKER_CLS=dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+unset DCI_DOCUMENT_TOKEN_BUDGET
 BRIDGE_PORT="${BRIDGE_PORT:-29131}"
 
 [[ -x "$BENCH_PY" && -x "$SERVING_PY" && -f "$MODEL_PATH/config.json" ]]
-runner=("$BENCH_PY" scripts/run_benchmark_v2.py --suite "$SUITE"
+runner=("$BENCH_PY" scripts/run_benchmark_v2.py --suite "$SUITE" --model "$MODEL_KEY"
         --concurrency "$CONCURRENCY" --bridge-port "$BRIDGE_PORT")
+runner+=("${TASK_ARGS[@]}")
 runtime_args=()
 if [[ -n "${DCI_RUNTIME_CONFIG:-}" ]]; then
   DCI_RUNTIME_CONFIG="$(realpath -e -- "$DCI_RUNTIME_CONFIG")"
@@ -90,27 +125,21 @@ if [[ -n "${DCI_RUNTIME_CONFIG:-}" ]]; then
   runtime_args=(--runtime-config "$DCI_RUNTIME_CONFIG")
   runner+=("${runtime_args[@]}")
 fi
-SPLIT=smoke
-RUN_KIND=smoke
+RUN_KIND="$SPLIT"
 if [[ "$FULL" == 1 ]]; then
-  SPLIT=test
   RUN_KIND=full
-  if [[ -n "$FIXED_BUDGET" ]]; then
-    printf '[benchmark20] User-fixed budget=%s -> 2000 test executions; development selection skipped\n' "$FIXED_BUDGET"
-  else
-    printf '[benchmark20] 3 x 400 dev executions -> budget selection -> 2000 test executions\n'
-  fi
-else
-  printf '[benchmark20] 20 tasks x Lite/Full = 40 smoke executions; budget=64000\n'
 fi
+TASK_LABEL=all
+if (( ${#TASK_VALUES[@]} )); then TASK_LABEL="${TASK_VALUES[*]}"; fi
+printf '[benchmark20] split=%s tasks=%s; unbudgeted\n' "$SPLIT" "$TASK_LABEL"
 printf '[benchmark20] TP=4 BF16; context=65536; concurrency=%s; preflight_concurrency=%s\n' "$CONCURRENCY" "$PREFLIGHT_CONCURRENCY"
+printf '[benchmark20] enable_prefix_caching=true; mamba_cache_mode=align\n'
 if [[ "${DRY_RUN:-1}" != 0 && "$MODE" != --preflight-only ]]; then
-  # The test plan uses a provisional budget; execution selects it from dev.
-  "${runner[@]}" --split "$SPLIT" --token-budget "${FIXED_BUDGET:-64000}" "${fixed_args[@]}"
+  "${runner[@]}" --split "$SPLIT"
   exit 0
 fi
 
-RUN_ROOT="$REPO_DIR/results/Qwen3.8-27B/benchmark-v2-$RUN_KIND-runs"
+RUN_ROOT="$REPO_DIR/results/$MODEL_KEY/benchmark-v2-$RUN_KIND-runs"
 mkdir -p "$RUN_ROOT"
 if [[ -n "$RESUME_RUN" ]]; then
   RUN_DIR="$(realpath -e -- "$RESUME_RUN")"
@@ -146,22 +175,13 @@ if [[ "$MODE" != --serving-smoke-only ]]; then
     DRY_RUN=0 bash scripts/prepare_frozen_runtime.sh
   fi
   if [[ -n "$RESUME_RUN" ]]; then
-    "$BENCH_PY" scripts/check_benchmark20_resume.py --run "$RUN_DIR" --suite "$SUITE" \
-      --token-budget "$FIXED_BUDGET" --concurrency "$CONCURRENCY" "${runtime_args[@]}"
+    DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/check_benchmark20_resume.py --run "$RUN_DIR" --suite "$SUITE" \
+      --concurrency "$CONCURRENCY" "${runtime_args[@]}" --split "$SPLIT" --model-key "$MODEL_KEY" \
+      "${TASK_ARGS[@]}"
   fi
   # Check data and the actual node sandbox before loading any model weights.
-  if [[ "$FULL" == 1 ]]; then
-    # Dev and test contain different queries. Validate both before model load.
-    preflight_splits=(dev test)
-    if [[ -n "$FIXED_BUDGET" ]]; then preflight_splits=(test); fi
-    for split in "${preflight_splits[@]}"; do
-      "${runner[@]}" --split "$split" --token-budget "${FIXED_BUDGET:-64000}" "${fixed_args[@]}" --preflight-only \
-        --preflight-concurrency "$PREFLIGHT_CONCURRENCY" --output "$ATTEMPT_DIR/data-preflight-$split"
-    done
-  else
-    "${runner[@]}" --split smoke --token-budget 64000 --preflight-only \
-      --preflight-concurrency "$PREFLIGHT_CONCURRENCY" --output "$ATTEMPT_DIR/data-preflight"
-  fi
+  "${runner[@]}" --split "$SPLIT" --preflight-only \
+    --preflight-concurrency "$PREFLIGHT_CONCURRENCY" --output "$ATTEMPT_DIR/data-preflight-$SPLIT"
   "$BENCH_PY" - "$ATTEMPT_DIR" <<'PY'
 from pathlib import Path
 import sys
@@ -196,7 +216,7 @@ for port in ports:
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', port))
 PY
-# Compile and execute the failing GDN kernels before reading 55 GB of weights.
+# Compile and execute the failing GDN kernels before reading model weights.
 # This separate probe does not populate the worker's in-process autotune cache;
 # GDNWarmupWorker repeats warmup inside profiling before KV cache allocation.
 "${serving[@]}" "$SERVING_PY" scripts/check_gdn_kernels.py \
@@ -204,17 +224,19 @@ PY
   --output "$ATTEMPT_DIR/gdn-kernel-preflight.json"
 VLLM_VERSION="$("${serving[@]}" "$SERVING_PY" -c 'from importlib.metadata import version; print(version("vllm"))')"
 if [[ -n "$RESUME_RUN" && -f "$RUN_DIR/backend.json" ]]; then
-  "$BENCH_PY" scripts/check_benchmark20_resume.py --run "$RUN_DIR" --suite "$SUITE" \
-    --token-budget "$FIXED_BUDGET" --concurrency "$CONCURRENCY" "${runtime_args[@]}" \
+  DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/check_benchmark20_resume.py --run "$RUN_DIR" --suite "$SUITE" \
+    --concurrency "$CONCURRENCY" "${runtime_args[@]}" --split "$SPLIT" --model-key "$MODEL_KEY" \
+    "${TASK_ARGS[@]}" \
     --serving-version "$VLLM_VERSION"
 else
   DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" -m dci_bench.backends.manifest \
-    --output "$RUN_DIR/backend.json" --model-key Qwen3.8-27B --model-path "$MODEL_PATH" \
+    --output "$RUN_DIR/backend.json" --model-key "$MODEL_KEY" --model-path "$MODEL_PATH" \
     --served-model-name "$SERVED_MODEL_NAME" --base-url "http://127.0.0.1:$VLLM_PORT/v1" \
     --vllm-version "$VLLM_VERSION" --tool-call-parser "$TOOL_CALL_PARSER" \
     --reasoning-parser "$REASONING_PARSER" --language-model-only --sampling-backend auto \
     --tensor-parallel-size 4 --context-length 65536 --dtype bfloat16 \
     --max-num-seqs "$CONCURRENCY" --gpu-memory-utilization "$VLLM_GPU_MEMORY_UTILIZATION" \
+    --enable-prefix-caching --mamba-cache-mode align \
     --runtime-info "$ATTEMPT_DIR/runtime.json"
 fi
 
@@ -241,49 +263,24 @@ for ((attempt=0; attempt<360; attempt++)); do
   sleep 5
 done
 [[ "$ready" == 1 ]] || { echo 'vLLM startup timed out; inspect server.log'; exit 1; }
-"$BENCH_PY" - "$ATTEMPT_DIR/models.json" <<'PY'
+"$BENCH_PY" - "$ATTEMPT_DIR/models.json" "$SERVED_MODEL_NAME" <<'PY'
 import json, sys
-assert 'Qwen3.8-27B' in [row['id'] for row in json.load(open(sys.argv[1]))['data']]
+assert sys.argv[2] in [row['id'] for row in json.load(open(sys.argv[1]))['data']]
 PY
 DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/harness_pilot_warmup.py \
   --base-url "http://127.0.0.1:$VLLM_PORT/v1" --model "$SERVED_MODEL_NAME" \
   --output "$ATTEMPT_DIR/warmup.json" --concurrency "$CONCURRENCY" --deadline-seconds 600 --http-timeout-seconds 600 \
   --backend-manifest "$RUN_DIR/backend.json"
-DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/check_budget_tokenizer.py \
-  --base-url "$DCI_TOKEN_COUNT_BASE_URL" --model "$SERVED_MODEL_NAME" \
-  --output "$ATTEMPT_DIR/tokenizer-preflight.json"
 if [[ "$MODE" == --serving-smoke-only ]]; then
   echo '[benchmark20] Serving smoke passed: model loaded and synthetic protocol requests passed; benchmark not executed.'
   exit 0
 fi
-if [[ "$FULL" == 1 && -n "$FIXED_BUDGET" ]]; then
-  resume_args=()
-  if [[ -n "$RESUME_RUN" && -d "$RUN_DIR/test" ]]; then resume_args=(--resume); fi
-  "${runner[@]}" --split test --token-budget "$FIXED_BUDGET" "${fixed_args[@]}" \
-    --backend-manifest "$RUN_DIR/backend.json" --execute --output "$RUN_DIR/test" "${resume_args[@]}"
-elif [[ "$FULL" == 1 ]]; then
-  for budget in 32000 64000 96000; do
-    printf '[benchmark20] Starting dev calibration: budget=%s\n' "$budget"
-    "${runner[@]}" --split dev --token-budget "$budget" --backend-manifest "$RUN_DIR/backend.json" \
-      --execute --output "$RUN_DIR/dev-$budget"
-  done
-  "$BENCH_PY" scripts/analyze_benchmark_v2.py select-budget \
-    --reports "$RUN_DIR/dev-32000/summary.json" "$RUN_DIR/dev-64000/summary.json" "$RUN_DIR/dev-96000/summary.json" \
-    --output "$RUN_DIR/budget-selection.json"
-  budget="$("$BENCH_PY" - "$RUN_DIR/budget-selection.json" <<'PY'
-import json, sys
-selected = json.load(open(sys.argv[1]))['selected_budget']
-if selected not in (32000, 64000, 96000):
-    raise SystemExit('No dev budget passed the selection gates; formal evaluation was not started')
-print(selected)
-PY
-)"
-  printf '[benchmark20] Starting full test: selected budget=%s\n' "$budget"
-  "${runner[@]}" --split test --token-budget "$budget" --backend-manifest "$RUN_DIR/backend.json" \
-    --calibration "$RUN_DIR/dev-$budget/summary.json" --budget-selection "$RUN_DIR/budget-selection.json" \
-    --execute --output "$RUN_DIR/test"
-else
-  "${runner[@]}" --split smoke --token-budget 64000 --backend-manifest "$RUN_DIR/backend.json" \
-    --execute --output "$RUN_DIR/smoke"
-fi
+DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/check_model_harness.py \
+  --backend-manifest "$RUN_DIR/backend.json" --output "$ATTEMPT_DIR/model-harness-smoke" \
+  --concurrency "$CONCURRENCY" --bridge-port "$BRIDGE_PORT" \
+  --sample-timeout-seconds "$INSPECT_PREFLIGHT_TIMEOUT_SECONDS" "${runtime_args[@]}"
+resume_args=()
+if [[ -n "$RESUME_RUN" && -d "$RUN_DIR/$SPLIT" ]]; then resume_args=(--resume); fi
+"${runner[@]}" --split "$SPLIT" \
+  --backend-manifest "$RUN_DIR/backend.json" --execute --output "$RUN_DIR/$SPLIT" "${resume_args[@]}"
 printf '[benchmark20] Finished; inspect %s/%s/summary.json for completed/valid counts.\n' "$RUN_DIR" "$SPLIT"
