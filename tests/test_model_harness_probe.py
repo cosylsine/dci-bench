@@ -168,3 +168,50 @@ class ModelHarnessProbeTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
+
+
+class ModelHarnessAttachmentResolutionTest(unittest.TestCase):
+    def test_tool_output_roundtrip_resolves_inspect_attachments(self):
+        from inspect_ai.event import ModelEvent
+        from inspect_ai.log import EvalSample
+        from inspect_ai.model import (
+            ChatMessageTool,
+            ChatMessageUser,
+            GenerateConfig,
+            ModelOutput,
+        )
+        from scripts.check_model_harness import tool_output_roundtrip
+
+        proof = 'deadbeefcafebabe' * 2
+        bash_text = f'2:harness-proof={proof}\nexit_code=0\nstatus=success\n[status: turn=1/120 | context=1668/65536 (3%)]'
+        read_text = (
+            '{"doc_id":"d000001"}\nSynthetic harness document.\n'
+            f'harness-proof={proof}\n\n[status: turn=2/120 | context=1986/65536 (3%)]'
+        )
+        sample = EvalSample(
+            id='probe-0',
+            epoch=1,
+            input='probe',
+            target='',
+            attachments={'bash_att': bash_text, 'read_att': read_text},
+            events=[
+                ModelEvent(
+                    model='fixture',
+                    input=[
+                        ChatMessageUser(content='go'),
+                        ChatMessageTool(content='attachment://bash_att', function='bash', tool_call_id='c1'),
+                        ChatMessageTool(content='attachment://read_att', function='read', tool_call_id='c2'),
+                    ],
+                    tools=[],
+                    tool_choice='auto',
+                    config=GenerateConfig(),
+                    output=ModelOutput.from_content('fixture', '{"ranked_doc_ids":["d000001"]}'),
+                )
+            ],
+        )
+        forwarded, model_requests = tool_output_roundtrip(sample, proof)
+        self.assertEqual(model_requests, 1)
+        self.assertEqual(forwarded, {'bash': True, 'read': True})
+
+        missed, _ = tool_output_roundtrip(sample, 'wrong-proof')
+        self.assertEqual(missed, {'bash': False, 'read': False})

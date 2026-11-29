@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from importlib.metadata import version
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,8 +16,61 @@ from types import SimpleNamespace
 import torch
 from vllm.model_executor.layers.fla.ops import chunk_gated_delta_rule
 from vllm.model_executor.layers.mamba.mamba_utils import MambaStateDtypeCalculator
+from vllm.triton_utils.allocation import set_triton_allocator
 
-from dci_bench.backends.vllm_gdn_worker import REPAIR_ID, WARMUP_LENGTHS, warmup_prefill
+VLLM_VERSION = version("vllm")
+if VLLM_VERSION == "0.17.0":
+    from dci_bench.backends.vllm_gdn_worker import REPAIR_ID, WARMUP_LENGTHS, warmup_prefill
+else:
+    REPAIR_ID = f"vllm-{VLLM_VERSION}-upstream-gdn-warmup"
+    WARMUP_LENGTHS = (16, 32, 64)
+
+    @torch.inference_mode()
+    def warmup_prefill(layer, mixed_qkv: torch.Tensor, lengths: tuple[int, ...] = WARMUP_LENGTHS) -> None:
+        """Exercise GDN chunk prefill kernels across autotune BT lengths."""
+        if getattr(layer, "_dci_prefill_warmed_up", False):
+            return
+        device, dtype = mixed_qkv.device, mixed_qkv.dtype
+        key_heads = layer.num_k_heads // layer.tp_size
+        value_heads = layer.num_v_heads // layer.tp_size
+        _, state_dtype = layer.get_state_dtype()
+        if device.type == "cuda":
+            set_triton_allocator(device)
+        devices = [device] if device.type == "cuda" else []
+        with torch.random.fork_rng(devices=devices):
+            for length in lengths:
+                q = torch.randn(1, length, key_heads, layer.head_k_dim, device=device, dtype=dtype)
+                k = torch.randn_like(q)
+                v = torch.randn(1, length, value_heads, layer.head_v_dim, device=device, dtype=dtype)
+                g = torch.full((1, length, value_heads), -0.1, device=device, dtype=dtype)
+                beta = torch.full_like(g, 0.5)
+                state = torch.zeros(
+                    1,
+                    value_heads,
+                    layer.head_v_dim,
+                    layer.head_k_dim,
+                    device=device,
+                    dtype=state_dtype,
+                )
+                cu_seqlens = torch.tensor([0, length], device=device, dtype=torch.long)
+                output, _ = layer.chunk_gated_delta_rule(
+                    q=q,
+                    k=k,
+                    v=v,
+                    g=g,
+                    beta=beta,
+                    initial_state=state,
+                    output_final_state=False,
+                    cu_seqlens=cu_seqlens,
+                    use_qk_l2norm_in_kernel=True,
+                )
+                if not torch.isfinite(output).all().item():
+                    raise RuntimeError(f"GDN prefill warmup produced nonfinite output: {layer.prefix}, T={length}")
+                del q, k, v, g, beta, state, cu_seqlens, output
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+            torch.cuda.empty_cache()
+        layer._dci_prefill_warmed_up = True
 
 PROBE_LENGTHS = (*WARMUP_LENGTHS, 664, 2048)  # observed failing request and prefill chunk cap
 

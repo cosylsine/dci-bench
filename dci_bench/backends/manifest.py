@@ -77,6 +77,21 @@ def _model_revision(model_path: Path) -> tuple[str | None, str | None, dict[str,
     return None, None, {}
 
 
+_ALLOWED_UNBUDGETED_GENERATION_KEYS = frozenset(
+    {
+        "temperature",
+        "max_tokens",
+        "seed",
+        "enable_thinking",
+        "top_p",
+        "top_k",
+        "presence_penalty",
+        "reasoning_effort",
+        "parallel_tool_calls",
+    }
+)
+
+
 def _resolved_generation_config(
     generation_config: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -84,23 +99,78 @@ def _resolved_generation_config(
 
     Inspect owns the generation settings for the model call.  A backend
     manifest may repeat the settings for audit purposes, but it cannot invent
-    a second source of truth.  This check therefore runs both while building
-    and while loading a manifest.
+    a second source of truth.  When running under an unbudgeted profile
+    (``MAX_MODEL_OUTPUT_TOKENS is None``), validated vendor-recommended
+    sampling and thinking overrides are permitted so they are pinned and
+    audited in ``backend.json``.
     """
 
     expected = deepcopy(GENERATION_CONFIG)
-    if generation_config is not None:
-        try:
-            same = json.dumps(
-                dict(generation_config), sort_keys=True, separators=(",", ":")
-            ) == json.dumps(expected, sort_keys=True, separators=(",", ":"))
-        except (TypeError, ValueError) as exc:
-            raise ValueError("backend generation_config is not JSON-compatible") from exc
+    if generation_config is None:
+        return expected
+    if not isinstance(generation_config, Mapping):
+        raise ValueError("backend generation_config must be an object")
+    try:
+        json.dumps(dict(generation_config), allow_nan=False, sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("backend generation_config is not JSON-compatible") from exc
+
+    if MAX_MODEL_OUTPUT_TOKENS is not None:
+        same = json.dumps(
+            dict(generation_config), sort_keys=True, separators=(",", ":")
+        ) == json.dumps(expected, sort_keys=True, separators=(",", ":"))
         if not same:
             raise ValueError(
                 "backend generation_config disagrees with the shared protocol contract"
             )
-    return expected
+        return expected
+
+    unknown = set(generation_config) - _ALLOWED_UNBUDGETED_GENERATION_KEYS
+    if unknown:
+        raise ValueError(
+            f"backend generation_config contains unsupported keys: {', '.join(sorted(unknown))}"
+        )
+    resolved = deepcopy(expected)
+    for key, value in generation_config.items():
+        if key == "max_tokens":
+            if value is not None:
+                raise ValueError(
+                    "backend generation_config.max_tokens must be null under unbudgeted protocol"
+                )
+            resolved["max_tokens"] = None
+        elif key == "temperature":
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value > 2:
+                raise ValueError("backend generation_config.temperature must be between 0 and 2")
+            resolved["temperature"] = value
+        elif key == "seed":
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError("backend generation_config.seed must be a non-negative integer")
+            resolved["seed"] = value
+        elif key == "enable_thinking":
+            if not isinstance(value, bool):
+                raise ValueError("backend generation_config.enable_thinking must be a boolean")
+            resolved["enable_thinking"] = value
+        elif key == "parallel_tool_calls" and value is not None:
+            if not isinstance(value, bool):
+                raise ValueError("backend generation_config.parallel_tool_calls must be a boolean")
+            resolved["parallel_tool_calls"] = value
+        elif key == "top_p" and value is not None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not (0 < value <= 1):
+                raise ValueError("backend generation_config.top_p must be in (0, 1]")
+            resolved["top_p"] = value
+        elif key == "top_k" and value is not None:
+            if isinstance(value, bool) or not isinstance(value, int) or (value != -1 and value < 1):
+                raise ValueError("backend generation_config.top_k must be -1 or a positive integer")
+            resolved["top_k"] = value
+        elif key == "presence_penalty" and value is not None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not (-2 <= value <= 2):
+                raise ValueError("backend generation_config.presence_penalty must be in [-2, 2]")
+            resolved["presence_penalty"] = value
+        elif key == "reasoning_effort" and value is not None:
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("backend generation_config.reasoning_effort must be a non-empty string")
+            resolved["reasoning_effort"] = value
+    return resolved
 
 
 def resolve_generation_config(
@@ -500,6 +570,13 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--gpu-memory-utilization", type=float)
     parser.add_argument("--enable-prefix-caching", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--mamba-cache-mode", choices=["none", "align", "all"])
+    parser.add_argument("--temperature", type=float)
+    parser.add_argument("--top-p", type=float)
+    parser.add_argument("--top-k", type=int)
+    parser.add_argument("--presence-penalty", type=float)
+    parser.add_argument("--enable-thinking", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--reasoning-effort")
+    parser.add_argument("--parallel-tool-calls", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--max-running-requests", type=int)
     parser.add_argument("--mem-fraction-static", type=float)
     parser.add_argument("--tool-call-parser", required=True)
@@ -517,6 +594,22 @@ def _parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = _parse_args()
+    generation_overrides: dict[str, Any] = {}
+    for attr, key in (
+        ("temperature", "temperature"),
+        ("top_p", "top_p"),
+        ("top_k", "top_k"),
+        ("presence_penalty", "presence_penalty"),
+        ("enable_thinking", "enable_thinking"),
+        ("reasoning_effort", "reasoning_effort"),
+        ("parallel_tool_calls", "parallel_tool_calls"),
+    ):
+        value = getattr(args, attr)
+        if value is not None:
+            generation_overrides[key] = value
+    cli_generation_config = (
+        {**deepcopy(GENERATION_CONFIG), **generation_overrides} if generation_overrides else None
+    )
     common = dict(
         model_key=args.model_key,
         model_path=args.model_path,
@@ -526,6 +619,7 @@ def main() -> None:
         tensor_parallel_size=args.tensor_parallel_size,
         context_length=args.context_length,
         dtype=args.dtype,
+        generation_config=cli_generation_config,
         runtime_info_path=args.runtime_info,
     )
     if args.vllm_version:

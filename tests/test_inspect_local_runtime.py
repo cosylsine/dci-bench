@@ -108,6 +108,45 @@ print('bridge preserves max_tokens as length and retains raw output')
                                     capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_bridge_serialization_preserves_reasoning_content_and_omits_when_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = root / 'private'
+            R.extract_bundle(self.archive(root), directory)
+            code = '''
+import pathlib, sys
+from inspect_ai._util.content import ContentReasoning, ContentText
+from inspect_ai.model import ChatCompletionChoice, ChatMessageAssistant
+from inspect_ai.model import _openai as openai_mod
+from inspect_ai.agent._bridge import completions as comp_mod
+from scripts.inspect_local_runtime import activate
+activate(pathlib.Path(sys.argv[1]))
+assert openai_mod.openai_chat_choices is comp_mod.openai_chat_choices
+choice_with_reasoning = ChatCompletionChoice(
+    message=ChatMessageAssistant(
+        content=[
+            ContentReasoning(reasoning='step 1: check corpus', internal='reasoning_content'),
+            ContentText(text='partial answer'),
+        ]
+    ),
+    stop_reason='stop',
+)
+choice_without_reasoning = ChatCompletionChoice(
+    message=ChatMessageAssistant(content='plain answer'),
+    stop_reason='stop',
+)
+wires = [c.model_dump(exclude_none=True) for c in openai_mod.openai_chat_choices([choice_with_reasoning, choice_without_reasoning])]
+assert wires[0]['message']['reasoning_content'] == 'step 1: check corpus', wires[0]
+assert 'partial answer' in wires[0]['message']['content']
+assert 'reasoning_content' not in wires[1]['message'], wires[1]
+comp_wires = [c.model_dump(exclude_none=True) for c in comp_mod.openai_chat_choices([choice_with_reasoning])]
+assert comp_wires[0]['message']['reasoning_content'] == 'step 1: check corpus', comp_wires[0]
+print('bridge preserves reasoning_content across openai and bridge completions')
+'''
+            result = subprocess.run([sys.executable, '-B', '-c', code, str(directory)],
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

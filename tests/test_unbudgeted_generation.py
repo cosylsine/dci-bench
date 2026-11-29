@@ -74,6 +74,32 @@ class UnbudgetedGenerationTest(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_unbudgeted_vendor_sampling_and_thinking_kwargs(self):
+        root = Path(__file__).resolve().parents[1]
+        env = dict(os.environ, DCI_PROTOCOL_PROFILE='document-pool-v2-lite')
+        env.pop('DCI_DOCUMENT_TOKEN_BUDGET', None)
+        code = (
+            'import json; '
+            'from dci_bench.backends.manifest import resolve_generation_config, inspect_generation_kwargs; '
+            'backend = {"kind": "vllm", "generation_config": {"temperature": 1.0, "top_p": 0.95, '
+            '"top_k": 20, "presence_penalty": 0.0, "seed": 0, "max_tokens": None, '
+            '"enable_thinking": True, "reasoning_effort": "high", "parallel_tool_calls": True}}; '
+            'print(json.dumps({"resolved": resolve_generation_config(backend), '
+            '"kwargs": inspect_generation_kwargs(backend)}))'
+        )
+        output = subprocess.check_output([sys.executable, '-c', code], cwd=root, env=env, text=True)
+        payload = json.loads(output)
+        kwargs = payload['kwargs']
+        self.assertEqual(kwargs['temperature'], 1.0)
+        self.assertEqual(kwargs['top_p'], 0.95)
+        self.assertEqual(kwargs['presence_penalty'], 0.0)
+        self.assertTrue(kwargs['parallel_tool_calls'])
+        self.assertNotIn('max_tokens', kwargs)
+        self.assertEqual(kwargs['extra_body'], {
+            'chat_template_kwargs': {'enable_thinking': True, 'reasoning_effort': 'high'},
+            'top_k': 20,
+        })
+
 
 if __name__ == '__main__':
     unittest.main()

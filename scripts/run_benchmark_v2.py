@@ -93,6 +93,9 @@ def canonical_execution_policy() -> dict:
     if (isinstance(sample_timeout_seconds, bool) or not isinstance(sample_timeout_seconds, int)
             or sample_timeout_seconds <= 0):
         raise ValueError("execution_policy.sample_timeout_seconds must be a positive integer")
+    guardrails = policy.get("guardrails")
+    if not isinstance(guardrails, dict) or guardrails.get("version") != "neutral-guardrails-v1":
+        raise ValueError("execution_policy.guardrails must declare version neutral-guardrails-v1")
     return json.loads(json.dumps(policy, ensure_ascii=False, sort_keys=True))
 
 

@@ -83,7 +83,21 @@ class DocumentPoolV2BudgetTests(unittest.TestCase):
         self.assertIsNone(lite["max_final_output_tokens"])
         self.assertEqual(lite["sample_timeout_seconds"], 3600)
         self.assertEqual(lite["execution_policy"], {
-            "mode": "unbudgeted", "max_trajectory_tokens": 1000000, "sample_timeout_seconds": 3600})
+            "mode": "unbudgeted",
+            "max_trajectory_tokens": 1000000,
+            "sample_timeout_seconds": 3600,
+            "guardrails": {
+                "version": "neutral-guardrails-v1",
+                "status_footer": True,
+                "soft_repeat_threshold": 2,
+                "hard_repeat_threshold": 4,
+                "ping_pong_soft_cycles": 2,
+                "ping_pong_hard_cycles": 3,
+                "context_finalize_ratio": 0.85,
+                "max_turns": 120,
+                "graceful_finalization": True,
+            },
+        })
         self.assertNotIn("max_search_turns", lite)
         self.assertNotIn("max_tool_invocations", lite)
         self.assertEqual(lite["max_final_repair_turns"], 1)

@@ -260,6 +260,47 @@ class UnbudgetedReportingTest(unittest.TestCase):
                     self.assertFalse(result["usage"]["available"])
                     self.assertIsNone(result["usage"]["total_tokens"])
 
+    def test_classify_message_recognizes_vllm_input_token_overflow(self):
+        self.assertEqual(
+            phase4_runner._classify_message(
+                "You passed 65537 input tokens and requested 0 output tokens. "
+                "However, the model's context length is 65536 tokens."
+            ),
+            "context_overflow",
+        )
+
+    def test_run_manifest_schema_accepts_canonical_guardrails_and_rejects_unknown_guardrail_keys(self):
+        from copy import deepcopy
+        from dci_bench.protocol.document_pools import get_tier
+        from dci_bench.results.protocol import ResultValidationError
+
+        policy = get_tier("lite")["execution_policy"]
+        contract = {
+            "benchmark_contract_version": "dci-document-pool-v3-unbudgeted",
+            "execution_policy": policy,
+            "generation_config": {"temperature": 0, "max_tokens": None, "seed": 0, "enable_thinking": False},
+        }
+        manifest = build_run_manifest(
+            run_id="run-guardrails",
+            model_key="fixture",
+            task="Task",
+            created_at="2026-11-27T00:00:00Z",
+            status="completed",
+            query_ids=["q1"],
+            metric_ks=[1, 3, 5, 10, 20],
+            benchmark_contract=contract,
+            model={"model_key": "fixture"},
+            backend={"kind": "local"},
+            data={"query_ids": ["q1"]},
+            code={"git_commit": "abc"},
+            max_total_model_tokens=None,
+            execution_policy=policy,
+        )
+        self.assertTrue(validate_run_manifest(manifest))
+        bad = deepcopy(manifest)
+        bad["execution_policy"]["guardrails"]["unexpected_flag"] = True
+        with self.assertRaises(ResultValidationError):
+            validate_run_manifest(bad)
 
 
 if __name__ == "__main__":

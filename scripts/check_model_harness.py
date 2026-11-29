@@ -21,6 +21,27 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+def tool_output_roundtrip(sample: object, proof: str) -> tuple[dict[str, bool], int]:
+    """Count model requests and confirm bash/read outputs reached subsequent turns."""
+    from inspect_ai.log import EvalSample, resolve_sample_attachments
+
+    resolved = resolve_sample_attachments(sample) if isinstance(sample, EvalSample) else sample
+    forwarded = {'bash': False, 'read': False}
+    model_requests = 0
+    for event in getattr(resolved, 'events', ()):
+        if getattr(event, 'event', None) != 'model':
+            continue
+        model_requests += 1
+        for message in getattr(event, 'input', ()):
+            if (
+                getattr(message, 'role', None) == 'tool'
+                and getattr(message, 'function', None) in forwarded
+                and proof in message.text
+            ):
+                forwarded[message.function] = True
+    return forwarded, model_requests
+
+
 def run_probe(args: argparse.Namespace) -> dict:
     from inspect_ai import Task, eval as evaluate
     from inspect_ai.dataset import Sample
@@ -106,15 +127,9 @@ def run_probe(args: argparse.Namespace) -> dict:
         # Inspect records the provider-facing messages. A tool merely executing
         # on the host is insufficient: its unpredictable body must reach a
         # subsequent model request, with its tool identity intact.
-        forwarded = {'bash': False, 'read': False}
-        model_requests = 0
-        for event in sample.events:
-            if event.event != 'model':
-                continue
-            model_requests += 1
-            for message in event.input:
-                if message.role == 'tool' and message.function in forwarded and proof in message.text:
-                    forwarded[message.function] = True
+        # Inspect >=0.3.260 condenses large tool messages into attachment://<id>
+        # references inside EvalSample.events; resolve attachments before scanning.
+        forwarded, model_requests = tool_output_roundtrip(sample, proof)
         if not all(forwarded.values()):
             raise RuntimeError(f'model harness sample {sample.id}: tool output missing from model requests: {forwarded}')
         usage = inspect_usage(sample)

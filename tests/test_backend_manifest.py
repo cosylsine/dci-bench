@@ -295,6 +295,76 @@ class BackendManifestTest(unittest.TestCase):
             write_json_atomic(output, payload)
             self.assertEqual(load_backend_manifest(output)["backend"]["runtime"], runtime)
 
+    def test_unbudgeted_manifest_accepts_vendor_generation_overrides_and_rejects_max_tokens(self):
+        import os
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model_dir = self._model(root)
+            out_path = root / "backend.json"
+            env = dict(os.environ, DCI_PROTOCOL_PROFILE="document-pool-v2-lite")
+            env.pop("DCI_DOCUMENT_TOKEN_BUDGET", None)
+            subprocess.check_call(
+                [
+                    sys.executable, "-m", "dci_bench.backends.manifest",
+                    "--output", str(out_path),
+                    "--model-key", "model",
+                    "--model-path", str(model_dir),
+                    "--served-model-name", "model",
+                    "--base-url", "http://127.0.0.1:30000/v1",
+                    "--vllm-version", "1.0",
+                    "--tool-call-parser", "qwen3_coder",
+                    "--sampling-backend", "auto",
+                    "--tensor-parallel-size", "1",
+                    "--context-length", "65536",
+                    "--dtype", "bfloat16",
+                    "--max-num-seqs", "4",
+                    "--gpu-memory-utilization", "0.9",
+                    "--temperature", "1.0",
+                    "--top-p", "0.95",
+                    "--top-k", "20",
+                    "--presence-penalty", "0.0",
+                    "--enable-thinking",
+                    "--reasoning-effort", "high",
+                    "--parallel-tool-calls",
+                ],
+                cwd=Path(__file__).resolve().parents[1],
+                env=env,
+            )
+            loaded = json.loads(out_path.read_text())
+            gen = loaded["backend"]["generation_config"]
+            self.assertEqual(gen["temperature"], 1.0)
+            self.assertEqual(gen["top_p"], 0.95)
+            self.assertEqual(gen["top_k"], 20)
+            self.assertTrue(gen["enable_thinking"])
+            self.assertEqual(gen["reasoning_effort"], "high")
+            self.assertTrue(gen["parallel_tool_calls"])
+            self.assertIsNone(gen["max_tokens"])
+
+            bad = subprocess.run(
+                [
+                    sys.executable, "-c",
+                    (
+                        "from pathlib import Path; "
+                        "from dci_bench.backends.manifest import build_vllm_manifest; "
+                        f"build_vllm_manifest(model_key='m', model_path=Path({str(model_dir)!r}), "
+                        "served_model_name='m', base_url='http://127.0.0.1:30000/v1', vllm_version='1', "
+                        "tool_call_parser='p', reasoning_parser=None, language_model_only=True, "
+                        "tensor_parallel_size=1, context_length=65536, dtype='bfloat16', "
+                        "max_num_seqs=1, gpu_memory_utilization=0.9, "
+                        "generation_config={'temperature': 1.0, 'max_tokens': 512, 'seed': 0, 'enable_thinking': True})"
+                    ),
+                ],
+                cwd=Path(__file__).resolve().parents[1],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("max_tokens must be null", bad.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

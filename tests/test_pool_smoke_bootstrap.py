@@ -126,6 +126,83 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse(apt_trace.exists())
 
+    def test_frozen_mode_uses_offline_bwrap_deb_when_configured(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root/'bin'
+            binary.mkdir()
+            bwrap = binary/'bwrap'
+            tool = root/'tool'
+            tool.write_text('#!/bin/bash\nif [[ "$1" == --version ]]; then echo fixture; fi\nexit 0\n')
+            tool.chmod(0o755)
+            deb = root/'bubblewrap.deb'
+            deb.write_bytes(b'fake-deb')
+            dpkg_trace = root/'dpkg.log'
+            dpkg = binary/'dpkg'
+            dpkg.write_text(
+                '#!/bin/bash\nset -eu\n'
+                '[[ -z "${LD_LIBRARY_PATH:-}" && -z "${LD_PRELOAD:-}" ]] || exit 77\n'
+                f'echo "$*" >> "{dpkg_trace}"\n'
+                f'if [[ "$1" == -i ]]; then cp "{tool}" "{bwrap}"; fi\n'
+            )
+            dpkg.chmod(0o755)
+            apt_trace = root/'apt.log'
+            apt = binary/'apt-get'
+            apt.write_text(f'#!/bin/sh\ntouch "{apt_trace}"\nexit 99\n')
+            apt.chmod(0o755)
+            (binary/'id').write_text('#!/bin/bash\necho 0\n')
+            (binary/'id').chmod(0o755)
+            script = (ROOT/'scripts/ensure_pool_smoke_tools.sh').read_text().replace('/usr/bin/bwrap', str(bwrap))
+            target = root/'bootstrap.sh'
+            target.write_text(script)
+            env = dict(os.environ, DCI_RUNTIME_CONFIG=str(root/'runtime.json'), DCI_BWRAP_DEB=str(deb),
+                       LD_LIBRARY_PATH='/invalid/conda/lib', PATH=str(binary)+':/usr/bin:/bin')
+            env.pop('LD_PRELOAD', None)
+            result = subprocess.run(['bash', str(target)], env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(apt_trace.exists())
+            self.assertIn(f'-i {deb}', dpkg_trace.read_text())
+
+    def test_explicit_apt_mirror_passes_temporary_sourcelist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            binary = root/'bin'
+            binary.mkdir()
+            bwrap = binary/'bwrap'
+            tool = root/'tool'
+            tool.write_text('#!/bin/bash\nif [[ "$1" == --version ]]; then echo fixture; fi\nexit 0\n')
+            tool.chmod(0o755)
+            os_rel = root/'os-release'
+            os_rel.write_text('ID=ubuntu\nVERSION_CODENAME=noble\n')
+            apt_trace = root/'apt.log'
+            list_copy = root/'captured.list'
+            apt = binary/'apt-get'
+            apt.write_text(
+                '#!/bin/bash\nset -eu\n'
+                '[[ -z "${LD_LIBRARY_PATH:-}" && -z "${LD_PRELOAD:-}" ]] || exit 77\n'
+                f'echo "$*" >> "{apt_trace}"\n'
+                'for a in "$@"; do\n'
+                f'  if [[ "$a" == Dir::Etc::sourcelist=* ]]; then cp "${{a#Dir::Etc::sourcelist=}}" "{list_copy}"; fi\n'
+                'done\n'
+                f'if [[ "$1" == install ]]; then cp "{tool}" "{bwrap}"; fi\n'
+            )
+            apt.chmod(0o755)
+            (binary/'id').write_text('#!/bin/bash\necho 0\n')
+            (binary/'id').chmod(0o755)
+            script = (ROOT/'scripts/ensure_pool_smoke_tools.sh').read_text().replace('/usr/bin/bwrap', str(bwrap))
+            target = root/'bootstrap.sh'
+            target.write_text(script)
+            env = dict(os.environ, DCI_RUNTIME_CONFIG=str(root/'runtime.json'),
+                       DCI_APT_MIRROR='http://mirrors.aliyun.com/ubuntu', DCI_OS_RELEASE_FILE=str(os_rel),
+                       LD_LIBRARY_PATH='/invalid/conda/lib', PATH=str(binary)+':/usr/bin:/bin')
+            env.pop('LD_PRELOAD', None)
+            result = subprocess.run(['bash', str(target)], env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            log_text = apt_trace.read_text()
+            self.assertIn('Dir::Etc::sourcelist=', log_text)
+            self.assertIn('Dir::Etc::sourceparts=-', log_text)
+            self.assertIn('deb http://mirrors.aliyun.com/ubuntu noble-updates main restricted universe multiverse', list_copy.read_text())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -571,7 +571,9 @@ def _classify_message(message: str) -> str:
     lowered = message.lower()
     if "timeout" in lowered or "time limit" in lowered:
         return "timeout"
-    if "context" in lowered and ("overflow" in lowered or "length" in lowered):
+    if ("context" in lowered and ("overflow" in lowered or "length" in lowered)) or (
+        "you passed" in lowered and "input tokens" in lowered
+    ):
         return "context_overflow"
     if "token" in lowered and ("limit" in lowered or "budget" in lowered):
         return "token_limit"

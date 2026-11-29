@@ -176,16 +176,39 @@ def load_document_pools_v2(path: Path | None = None) -> dict[str, Any]:
     prompt_policy = config.get("prompt_policy")
     if not isinstance(prompt_policy, dict):
         raise ValueError("document pool v2 prompt_policy must be an object")
-    for field in ("final_repair_prompt",):
+    for field in ("final_repair_prompt", "final_graceful_prompt"):
         if not isinstance(prompt_policy.get(field), str) or not prompt_policy[field]:
             raise ValueError(f"document pool v2 prompt_policy requires {field}")
-    if "d000001.md -> d000001" not in prompt_policy["final_repair_prompt"]:
-        raise ValueError("document pool v2 final repair prompt must declare the short ID example")
+        if "d000001.md -> d000001" not in prompt_policy[field]:
+            raise ValueError(f"document pool v2 {field} must declare the short ID example")
     execution_policy = config.get("execution_policy")
     if not isinstance(execution_policy, dict) or execution_policy.get("mode") != "unbudgeted":
         raise ValueError("document pool runtime requires unbudgeted execution_policy")
     for field in ("max_trajectory_tokens", "sample_timeout_seconds"):
         _positive_int(execution_policy.get(field), field)
+    guardrails = execution_policy.get("guardrails")
+    if not isinstance(guardrails, dict):
+        raise ValueError("document pool runtime requires execution_policy.guardrails")
+    if guardrails.get("version") != "neutral-guardrails-v1":
+        raise ValueError("execution_policy.guardrails.version must be neutral-guardrails-v1")
+    for bool_field in ("status_footer", "graceful_finalization"):
+        if not isinstance(guardrails.get(bool_field), bool):
+            raise ValueError(f"execution_policy.guardrails.{bool_field} must be a boolean")
+    for int_field in (
+        "soft_repeat_threshold",
+        "hard_repeat_threshold",
+        "ping_pong_soft_cycles",
+        "ping_pong_hard_cycles",
+        "max_turns",
+    ):
+        _positive_int(guardrails.get(int_field), f"guardrails.{int_field}")
+    if guardrails["hard_repeat_threshold"] <= guardrails["soft_repeat_threshold"]:
+        raise ValueError("execution_policy.guardrails.hard_repeat_threshold must exceed soft_repeat_threshold")
+    if guardrails["ping_pong_hard_cycles"] <= guardrails["ping_pong_soft_cycles"]:
+        raise ValueError("execution_policy.guardrails.ping_pong_hard_cycles must exceed ping_pong_soft_cycles")
+    ratio = guardrails.get("context_finalize_ratio")
+    if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not (0.5 <= float(ratio) <= 1.0):
+        raise ValueError("execution_policy.guardrails.context_finalize_ratio must be in [0.5, 1.0]")
 
     profiles = config.get("profiles")
     tiers = config.get("tiers")

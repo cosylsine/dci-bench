@@ -226,6 +226,22 @@ if [[ -n "$RESUME_RUN" && -f "$RUN_DIR/backend.json" ]]; then
       --split "$SPLIT" --model-key MiniCPM5-2B "${TASK_ARGS[@]}" \
     --serving-version "$SGLANG_VERSION"
 else
+  manifest_gen_args=()
+  [[ -n "${DCI_TEMPERATURE:-}" ]] && manifest_gen_args+=(--temperature "$DCI_TEMPERATURE")
+  [[ -n "${DCI_TOP_P:-}" ]] && manifest_gen_args+=(--top-p "$DCI_TOP_P")
+  [[ -n "${DCI_TOP_K:-}" ]] && manifest_gen_args+=(--top-k "$DCI_TOP_K")
+  [[ -n "${DCI_PRESENCE_PENALTY:-}" ]] && manifest_gen_args+=(--presence-penalty "$DCI_PRESENCE_PENALTY")
+  [[ -n "${DCI_REASONING_EFFORT:-}" ]] && manifest_gen_args+=(--reasoning-effort "$DCI_REASONING_EFFORT")
+  if [[ "${DCI_ENABLE_THINKING:-}" == "1" || "${DCI_ENABLE_THINKING:-}" == "true" ]]; then
+    manifest_gen_args+=(--enable-thinking)
+  elif [[ "${DCI_ENABLE_THINKING:-}" == "0" || "${DCI_ENABLE_THINKING:-}" == "false" ]]; then
+    manifest_gen_args+=(--no-enable-thinking)
+  fi
+  if [[ "${DCI_PARALLEL_TOOL_CALLS:-}" == "1" || "${DCI_PARALLEL_TOOL_CALLS:-}" == "true" ]]; then
+    manifest_gen_args+=(--parallel-tool-calls)
+  elif [[ "${DCI_PARALLEL_TOOL_CALLS:-}" == "0" || "${DCI_PARALLEL_TOOL_CALLS:-}" == "false" ]]; then
+    manifest_gen_args+=(--no-parallel-tool-calls)
+  fi
   DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" -m dci_bench.backends.manifest \
     --output "$RUN_DIR/backend.json" --model-key MiniCPM5-2B --model-path "$MODEL_PATH" \
     --served-model-name "$SERVED_MODEL_NAME" --base-url "http://127.0.0.1:$SGLANG_PORT/v1" \
@@ -233,6 +249,7 @@ else
     --sampling-backend "$SAMPLING_BACKEND" \
     --tensor-parallel-size 4 --context-length 65536 --dtype bfloat16 \
     --max-running-requests "$CONCURRENCY" --mem-fraction-static "$SGLANG_MEM_FRACTION_STATIC" \
+    "${manifest_gen_args[@]}" \
     --runtime-info "$ATTEMPT_DIR/runtime.json"
 fi
 

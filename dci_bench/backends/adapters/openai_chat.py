@@ -15,7 +15,12 @@ class OpenAIChatAdapter:
 
     def thinking_body(self, backend: Mapping[str, Any], generation: Mapping[str, Any]) -> dict:
         if backend.get("kind") != "remote_api" and "thinking_policy" not in backend:
-            return {"chat_template_kwargs": {"enable_thinking": generation["enable_thinking"]}}
+            chat_template_kwargs: dict[str, Any] = {
+                "enable_thinking": generation["enable_thinking"],
+            }
+            if generation.get("reasoning_effort") is not None:
+                chat_template_kwargs["reasoning_effort"] = generation["reasoning_effort"]
+            return {"chat_template_kwargs": chat_template_kwargs}
         policy = backend.get("thinking_policy")
         if not isinstance(policy, dict) or set(policy) - {"mode", "evidence", "extra_body"}:
             raise ValueError("backend requires an explicit thinking_policy")
@@ -27,11 +32,13 @@ class OpenAIChatAdapter:
         if policy.get("mode") == "not_supported":
             if body:
                 raise ValueError("non-reasoning models must not send thinking parameters")
-        elif policy.get("mode") == "disabled":
+        elif policy.get("mode") in {"disabled", "enabled"}:
             if not body:
-                raise ValueError("disabled thinking requires the provider's extra_body parameters")
+                raise ValueError(
+                    f"{policy.get('mode')} thinking requires the provider's extra_body parameters"
+                )
         else:
-            raise ValueError("thinking_policy.mode must be not_supported or disabled")
+            raise ValueError("thinking_policy.mode must be not_supported, disabled, or enabled")
         reserved = {"model", "messages", "tools", "tool_choice", "stream", "temperature", "seed",
                     "max_tokens", "max_completion_tokens", "n", "top_p", "stop", "parallel_tool_calls"}
         if reserved.intersection(body):
@@ -40,12 +47,22 @@ class OpenAIChatAdapter:
         return deepcopy(body)
 
     def generation_kwargs(self, generation: Mapping[str, Any], thinking: dict) -> dict:
-        kwargs = {"temperature": generation["temperature"],
-                  "seed": generation["seed"], "parallel_tool_calls": False}
+        kwargs: dict[str, Any] = {
+            "temperature": generation["temperature"],
+            "seed": generation["seed"],
+            "parallel_tool_calls": generation.get("parallel_tool_calls", False),
+        }
+        if generation.get("top_p") is not None:
+            kwargs["top_p"] = generation["top_p"]
+        if generation.get("presence_penalty") is not None:
+            kwargs["presence_penalty"] = generation["presence_penalty"]
         if generation["max_tokens"] is not None:
             kwargs["max_tokens"] = generation["max_tokens"]
-        if thinking:
-            kwargs["extra_body"] = deepcopy(thinking)
+        extra_body = deepcopy(thinking) if thinking else {}
+        if generation.get("top_k") is not None:
+            extra_body["top_k"] = generation["top_k"]
+        if extra_body:
+            kwargs["extra_body"] = extra_body
         return kwargs
 
     def inspect_kwargs(self, backend: Mapping[str, Any], model: Mapping[str, Any], *,

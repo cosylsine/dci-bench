@@ -87,7 +87,9 @@ def activate(directory):
     if inspect_ai.__version__ != record['inspect_version']:
         raise ValueError('Inspect package differs from prepared tools')
     openai = importlib.import_module('inspect_ai.model._openai')
+    bridge_completions = importlib.import_module('inspect_ai.agent._bridge.completions')
     original_finish_reason = openai.openai_finish_reason
+    original_chat_choices = openai.openai_chat_choices
 
     def bridge_finish_reason(stop_reason):
         # 0.3.260's serializer otherwise falls through to "stop" for this
@@ -96,7 +98,27 @@ def activate(directory):
             return 'length'
         return original_finish_reason(stop_reason)
 
+    def bridge_chat_choices(choices):
+        oai_choices = original_chat_choices(choices)
+        for oai_choice, choice in zip(oai_choices, choices):
+            _, extra_body = openai.openai_assistant_content(choice.message)
+            reasoning_fields = {
+                key: extra_body[key]
+                for key in ('reasoning_content', 'reasoning', 'reasoning_details')
+                if key in extra_body and extra_body[key] is not None
+            }
+            if reasoning_fields:
+                oai_choice.message = openai.ChatCompletionMessage(
+                    role='assistant',
+                    content=oai_choice.message.content,
+                    tool_calls=oai_choice.message.tool_calls,
+                    **reasoning_fields,
+                )
+        return oai_choices
+
     openai.openai_finish_reason = bridge_finish_reason
+    openai.openai_chat_choices = bridge_chat_choices
+    bridge_completions.openai_chat_choices = bridge_chat_choices
     cli = importlib.import_module('inspect_ai.util._sandbox._cli')
     old_cli, old_dir = cli.SANDBOX_CLI, cli.SANDBOX_TOOLS_DIR
     new_cli = str(directory / 'inspect-sandbox-tools')

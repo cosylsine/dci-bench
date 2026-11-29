@@ -87,6 +87,7 @@ export PYTHONPATH="$REPO_DIR" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TSX_D
 export DCI_EVALUATION_TRACK=document
 unset DCI_PROTOCOL_PROFILE DCI_PROTOCOL_CONTRACT_SHA256 DCI_CODE_RUNTIME_CONTRACT
 unset PYTHONHOME NODE_PATH NODE_OPTIONS KV_CACHE_DTYPE VLLM_NVFP4_GEMM_BACKEND
+export NODE_OPTIONS="--import $REPO_DIR/scripts/node_bridge_fetch_timeout.mjs"
 export NO_PROXY="${NO_PROXY:-},localhost,127.0.0.1,::1"
 export no_proxy="$NO_PROXY"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}"
@@ -95,7 +96,16 @@ export TENSOR_PARALLEL_SIZE=4 MAX_MODEL_LEN=65536 DTYPE=bfloat16
 export TOOL_CALL_PARSER=gemma4 REASONING_PARSER=gemma4 LANGUAGE_MODEL_ONLY=1
 export VLLM_HOST=127.0.0.1 VLLM_PORT="${VLLM_PORT:-29299}"
 export VLLM_MAX_NUM_SEQS="$CONCURRENCY" VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.85}"
-export VLLM_MAX_NUM_BATCHED_TOKENS=2048 VLLM_EXTRA_ARGS=--enforce-eager
+export VLLM_MAX_NUM_BATCHED_TOKENS="${VLLM_MAX_NUM_BATCHED_TOKENS:-2048}"
+VLLM_ENFORCE_EAGER="${VLLM_ENFORCE_EAGER:-1}"
+VLLM_MAX_CUDAGRAPH_CAPTURE_SIZE="${VLLM_MAX_CUDAGRAPH_CAPTURE_SIZE:-32}"
+if [[ -z "${VLLM_EXTRA_ARGS:-}" ]]; then
+  if [[ "$VLLM_ENFORCE_EAGER" == 1 ]]; then
+    export VLLM_EXTRA_ARGS='--enforce-eager'
+  else
+    export VLLM_EXTRA_ARGS="--max-cudagraph-capture-size $VLLM_MAX_CUDAGRAPH_CAPTURE_SIZE"
+  fi
+fi
 unset VLLM_WORKER_CLS
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 unset DCI_DOCUMENT_TOKEN_BUDGET
@@ -148,8 +158,9 @@ printf '[benchmark20] output=%s\n' "$RUN_DIR"
 printf '[benchmark20] attempt=%s\n' "$ATTEMPT_DIR"
 printf '[benchmark20] concurrency=%s; preflight_concurrency=%s; inspect_preflight_timeout_seconds=%s\n' \
   "$CONCURRENCY" "$PREFLIGHT_CONCURRENCY" "$INSPECT_PREFLIGHT_TIMEOUT_SECONDS"
-printf '[benchmark20] gpu_memory_utilization=%s; max_num_batched_tokens=%s\n' \
-  "$VLLM_GPU_MEMORY_UTILIZATION" "$VLLM_MAX_NUM_BATCHED_TOKENS"
+printf '[benchmark20] vllm_extra_args=%s; gpu_memory_utilization=%s; max_num_batched_tokens=%s\n' \
+  "$VLLM_EXTRA_ARGS" "$VLLM_GPU_MEMORY_UTILIZATION" "$VLLM_MAX_NUM_BATCHED_TOKENS"
+printf '[benchmark20] NODE_OPTIONS=%s\n' "$NODE_OPTIONS"
 
 # Host dependencies, Frozen preparation, and data/bridge checks are one
 # agent-preparation block. Serving-only retains its pure service-diagnostic
@@ -209,6 +220,22 @@ if [[ -n "$RESUME_RUN" && -f "$RUN_DIR/backend.json" ]]; then
     "${TASK_ARGS[@]}" \
     --serving-version "$VLLM_VERSION"
 else
+  manifest_gen_args=()
+  [[ -n "${DCI_TEMPERATURE:-}" ]] && manifest_gen_args+=(--temperature "$DCI_TEMPERATURE")
+  [[ -n "${DCI_TOP_P:-}" ]] && manifest_gen_args+=(--top-p "$DCI_TOP_P")
+  [[ -n "${DCI_TOP_K:-}" ]] && manifest_gen_args+=(--top-k "$DCI_TOP_K")
+  [[ -n "${DCI_PRESENCE_PENALTY:-}" ]] && manifest_gen_args+=(--presence-penalty "$DCI_PRESENCE_PENALTY")
+  [[ -n "${DCI_REASONING_EFFORT:-}" ]] && manifest_gen_args+=(--reasoning-effort "$DCI_REASONING_EFFORT")
+  if [[ "${DCI_ENABLE_THINKING:-}" == "1" || "${DCI_ENABLE_THINKING:-}" == "true" ]]; then
+    manifest_gen_args+=(--enable-thinking)
+  elif [[ "${DCI_ENABLE_THINKING:-}" == "0" || "${DCI_ENABLE_THINKING:-}" == "false" ]]; then
+    manifest_gen_args+=(--no-enable-thinking)
+  fi
+  if [[ "${DCI_PARALLEL_TOOL_CALLS:-}" == "1" || "${DCI_PARALLEL_TOOL_CALLS:-}" == "true" ]]; then
+    manifest_gen_args+=(--parallel-tool-calls)
+  elif [[ "${DCI_PARALLEL_TOOL_CALLS:-}" == "0" || "${DCI_PARALLEL_TOOL_CALLS:-}" == "false" ]]; then
+    manifest_gen_args+=(--no-parallel-tool-calls)
+  fi
   DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" -m dci_bench.backends.manifest \
     --output "$RUN_DIR/backend.json" --model-key "$SERVED_MODEL_NAME" --model-path "$MODEL_PATH" \
     --served-model-name "$SERVED_MODEL_NAME" --base-url "http://127.0.0.1:$VLLM_PORT/v1" \
@@ -216,6 +243,7 @@ else
     --reasoning-parser "$REASONING_PARSER" --language-model-only --sampling-backend auto \
     --tensor-parallel-size 4 --context-length 65536 --dtype bfloat16 \
     --max-num-seqs "$CONCURRENCY" --gpu-memory-utilization "$VLLM_GPU_MEMORY_UTILIZATION" \
+    "${manifest_gen_args[@]}" \
     --runtime-info "$ATTEMPT_DIR/runtime.json"
 fi
 

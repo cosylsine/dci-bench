@@ -24,7 +24,8 @@
     "load_model": false
   },
   "prompt_policy": {
-    "final_repair_prompt": "The previous final response cannot be accepted: {reason}. Tools remain disabled. Use only the corpus evidence already inspected. Use exact document IDs from read results or corpus filename mappings; at least one nonempty read receipt is required, not a separate receipt for every submitted ID; every submitted ID must exist in the corpus. Filenames are not IDs (d000001.md -> d000001). Return only a JSON object with ranked_doc_ids containing 1 to 10 unique document IDs, ranked by relevance. Do not add documents merely to fill slots."
+    "final_repair_prompt": "The previous final response cannot be accepted: {reason}. Tools remain disabled. Use only the corpus evidence already inspected. Use exact document IDs from read results or corpus filename mappings; at least one nonempty read receipt is required, not a separate receipt for every submitted ID; every submitted ID must exist in the corpus. Filenames are not IDs (d000001.md -> d000001). Return only a JSON object with ranked_doc_ids containing 1 to 10 unique document IDs, ranked by relevance. Do not add documents merely to fill slots.",
+    "final_graceful_prompt": "Execution limit reached ({reason}). Tools are now disabled. Based solely on the corpus evidence already inspected, return only a JSON object with ranked_doc_ids containing 1 to 10 unique document IDs, ranked by relevance. Use exact document IDs from read results or corpus filename mappings; filenames are not IDs (d000001.md -> d000001). Do not add documents merely to fill slots."
   },
   "profiles": {
     "document-pool-v2-lite": {
@@ -67,6 +68,17 @@
   "execution_policy": {
     "mode": "unbudgeted",
     "max_trajectory_tokens": 1000000,
-    "sample_timeout_seconds": 3600
+    "sample_timeout_seconds": 3600,
+    "guardrails": {
+      "version": "neutral-guardrails-v1",
+      "status_footer": true,
+      "soft_repeat_threshold": 2,
+      "hard_repeat_threshold": 4,
+      "ping_pong_soft_cycles": 2,
+      "ping_pong_hard_cycles": 3,
+      "context_finalize_ratio": 0.85,
+      "max_turns": 120,
+      "graceful_finalization": true
+    }
   }
 }

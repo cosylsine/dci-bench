@@ -140,3 +140,39 @@ class BackendAdapterTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
+
+    def test_openai_adapter_accepts_enabled_thinking_policy_and_sampling_fields(self):
+        from dci_bench.backends.adapters.openai_chat import OpenAIChatAdapter
+
+        adapter = OpenAIChatAdapter()
+        thinking = adapter.thinking_body(
+            {
+                'kind': 'vllm',
+                'thinking_policy': {
+                    'mode': 'enabled',
+                    'evidence': 'Qwen vendor recommendation',
+                    'extra_body': {'chat_template_kwargs': {'enable_thinking': True}},
+                },
+            },
+            {'enable_thinking': True},
+        )
+        kwargs = adapter.generation_kwargs(
+            {
+                'temperature': 1.0,
+                'top_p': 0.95,
+                'top_k': 64,
+                'presence_penalty': 0.1,
+                'seed': 0,
+                'max_tokens': None,
+                'parallel_tool_calls': True,
+            },
+            thinking,
+        )
+        self.assertEqual(kwargs['temperature'], 1.0)
+        self.assertEqual(kwargs['top_p'], 0.95)
+        self.assertEqual(kwargs['presence_penalty'], 0.1)
+        self.assertTrue(kwargs['parallel_tool_calls'])
+        self.assertEqual(kwargs['extra_body'], {
+            'chat_template_kwargs': {'enable_thinking': True},
+            'top_k': 64,
+        })

@@ -5,7 +5,7 @@ set -Eeuo pipefail
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
 BENCH_ENV=/mnt/afs/250010100/miniconda/envs/dci-bench
-SERVING_ENV=/mnt/afs/250010100/miniconda/envs/dci-vllm-qwen38
+SERVING_ENV="${SERVING_ENV:-/mnt/afs/250010100/miniconda/envs/dci-vllm-minicpm5}"
 BENCH_PY="$BENCH_ENV/bin/python"
 SERVING_PY="$SERVING_ENV/bin/python"
 SUITE="${BENCHMARK_SUITE:-/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261103_v1}"
@@ -94,6 +94,7 @@ export PYTHONPATH="$REPO_DIR" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TSX_D
 export DCI_EVALUATION_TRACK=document
 unset DCI_PROTOCOL_PROFILE DCI_PROTOCOL_CONTRACT_SHA256 DCI_CODE_RUNTIME_CONTRACT
 unset PYTHONHOME NODE_PATH NODE_OPTIONS KV_CACHE_DTYPE VLLM_NVFP4_GEMM_BACKEND
+export NODE_OPTIONS="--import $REPO_DIR/scripts/node_bridge_fetch_timeout.mjs"
 export NO_PROXY="${NO_PROXY:-},localhost,127.0.0.1,::1"
 export no_proxy="$NO_PROXY"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}"
@@ -105,11 +106,19 @@ export SERVED_MODEL_NAME="$MODEL_KEY"
 export TENSOR_PARALLEL_SIZE=4 MAX_MODEL_LEN=65536 DTYPE=bfloat16
 export TOOL_CALL_PARSER=qwen3_coder REASONING_PARSER=qwen3 LANGUAGE_MODEL_ONLY=1
 export VLLM_HOST=127.0.0.1 VLLM_PORT="${VLLM_PORT:-29099}"
-export VLLM_MAX_NUM_SEQS="$CONCURRENCY" VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.80}"
-export VLLM_MAX_NUM_BATCHED_TOKENS=2048
+export VLLM_MAX_NUM_SEQS="$CONCURRENCY" VLLM_GPU_MEMORY_UTILIZATION="${VLLM_GPU_MEMORY_UTILIZATION:-0.85}"
+export VLLM_MAX_NUM_BATCHED_TOKENS="${VLLM_MAX_NUM_BATCHED_TOKENS:-4096}"
+VLLM_ENFORCE_EAGER="${VLLM_ENFORCE_EAGER:-0}"
+VLLM_MAX_CUDAGRAPH_CAPTURE_SIZE="${VLLM_MAX_CUDAGRAPH_CAPTURE_SIZE:-32}"
 # Qwen's GDN layers require aligned state checkpoints for prefix reuse.
-export VLLM_EXTRA_ARGS='--enforce-eager --enable-prefix-caching --mamba-cache-mode align --enable-chunked-prefill'
-export VLLM_WORKER_CLS=dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker
+if [[ -z "${VLLM_EXTRA_ARGS:-}" ]]; then
+  if [[ "$VLLM_ENFORCE_EAGER" == 1 ]]; then
+    export VLLM_EXTRA_ARGS='--enforce-eager --enable-prefix-caching --mamba-cache-mode align --enable-chunked-prefill'
+  else
+    export VLLM_EXTRA_ARGS="--enable-prefix-caching --mamba-cache-mode align --enable-chunked-prefill --max-cudagraph-capture-size $VLLM_MAX_CUDAGRAPH_CAPTURE_SIZE"
+  fi
+fi
+unset VLLM_WORKER_CLS
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 unset DCI_DOCUMENT_TOKEN_BUDGET
 BRIDGE_PORT="${BRIDGE_PORT:-29131}"
@@ -162,8 +171,9 @@ printf '[benchmark20] output=%s\n' "$RUN_DIR"
 printf '[benchmark20] attempt=%s\n' "$ATTEMPT_DIR"
 printf '[benchmark20] concurrency=%s; preflight_concurrency=%s; inspect_preflight_timeout_seconds=%s\n' \
   "$CONCURRENCY" "$PREFLIGHT_CONCURRENCY" "$INSPECT_PREFLIGHT_TIMEOUT_SECONDS"
-printf '[benchmark20] worker=%s; gpu_memory_utilization=%s; max_num_batched_tokens=%s\n' \
-  "$VLLM_WORKER_CLS" "$VLLM_GPU_MEMORY_UTILIZATION" "$VLLM_MAX_NUM_BATCHED_TOKENS"
+printf '[benchmark20] vllm_extra_args=%s; gpu_memory_utilization=%s; max_num_batched_tokens=%s\n' \
+  "$VLLM_EXTRA_ARGS" "$VLLM_GPU_MEMORY_UTILIZATION" "$VLLM_MAX_NUM_BATCHED_TOKENS"
+printf '[benchmark20] NODE_OPTIONS=%s\n' "$NODE_OPTIONS"
 
 # Host dependencies, Frozen preparation, and data/bridge checks are one
 # agent-preparation block. Serving-only retains its pure service-diagnostic
@@ -202,6 +212,13 @@ fi
 
 # Preserve the serving environment separately from the benchmark interpreter.
 serving=(env PATH="$SERVING_ENV/bin:$PATH" LD_LIBRARY_PATH=/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu)
+VLLM_VERSION="$("${serving[@]}" "$SERVING_PY" -c 'from importlib.metadata import version; print(version("vllm"))')"
+if [[ "$VLLM_VERSION" == "0.17.0" ]]; then
+  export VLLM_WORKER_CLS=dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker
+else
+  unset VLLM_WORKER_CLS
+fi
+printf '[benchmark20] vllm_version=%s; worker=%s\n' "$VLLM_VERSION" "${VLLM_WORKER_CLS:-upstream}"
 "${serving[@]}" "$SERVING_PY" scripts/harness_pilot_runtime.py --output "$ATTEMPT_DIR/runtime.json"
 "$BENCH_PY" - "$ATTEMPT_DIR/runtime.json" "$VLLM_PORT" "$BRIDGE_PORT" "$CONCURRENCY" <<'PY'
 import json, socket, sys
@@ -222,13 +239,28 @@ PY
 "${serving[@]}" "$SERVING_PY" scripts/check_gdn_kernels.py \
   --model-config "$MODEL_PATH/config.json" --tensor-parallel-size 4 \
   --output "$ATTEMPT_DIR/gdn-kernel-preflight.json"
-VLLM_VERSION="$("${serving[@]}" "$SERVING_PY" -c 'from importlib.metadata import version; print(version("vllm"))')"
 if [[ -n "$RESUME_RUN" && -f "$RUN_DIR/backend.json" ]]; then
   DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/check_benchmark20_resume.py --run "$RUN_DIR" --suite "$SUITE" \
     --concurrency "$CONCURRENCY" "${runtime_args[@]}" --split "$SPLIT" --model-key "$MODEL_KEY" \
     "${TASK_ARGS[@]}" \
     --serving-version "$VLLM_VERSION"
 else
+  manifest_gen_args=()
+  [[ -n "${DCI_TEMPERATURE:-}" ]] && manifest_gen_args+=(--temperature "$DCI_TEMPERATURE")
+  [[ -n "${DCI_TOP_P:-}" ]] && manifest_gen_args+=(--top-p "$DCI_TOP_P")
+  [[ -n "${DCI_TOP_K:-}" ]] && manifest_gen_args+=(--top-k "$DCI_TOP_K")
+  [[ -n "${DCI_PRESENCE_PENALTY:-}" ]] && manifest_gen_args+=(--presence-penalty "$DCI_PRESENCE_PENALTY")
+  [[ -n "${DCI_REASONING_EFFORT:-}" ]] && manifest_gen_args+=(--reasoning-effort "$DCI_REASONING_EFFORT")
+  if [[ "${DCI_ENABLE_THINKING:-}" == "1" || "${DCI_ENABLE_THINKING:-}" == "true" ]]; then
+    manifest_gen_args+=(--enable-thinking)
+  elif [[ "${DCI_ENABLE_THINKING:-}" == "0" || "${DCI_ENABLE_THINKING:-}" == "false" ]]; then
+    manifest_gen_args+=(--no-enable-thinking)
+  fi
+  if [[ "${DCI_PARALLEL_TOOL_CALLS:-}" == "1" || "${DCI_PARALLEL_TOOL_CALLS:-}" == "true" ]]; then
+    manifest_gen_args+=(--parallel-tool-calls)
+  elif [[ "${DCI_PARALLEL_TOOL_CALLS:-}" == "0" || "${DCI_PARALLEL_TOOL_CALLS:-}" == "false" ]]; then
+    manifest_gen_args+=(--no-parallel-tool-calls)
+  fi
   DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" -m dci_bench.backends.manifest \
     --output "$RUN_DIR/backend.json" --model-key "$MODEL_KEY" --model-path "$MODEL_PATH" \
     --served-model-name "$SERVED_MODEL_NAME" --base-url "http://127.0.0.1:$VLLM_PORT/v1" \
@@ -237,6 +269,7 @@ else
     --tensor-parallel-size 4 --context-length 65536 --dtype bfloat16 \
     --max-num-seqs "$CONCURRENCY" --gpu-memory-utilization "$VLLM_GPU_MEMORY_UTILIZATION" \
     --enable-prefix-caching --mamba-cache-mode align \
+    "${manifest_gen_args[@]}" \
     --runtime-info "$ATTEMPT_DIR/runtime.json"
 fi
 

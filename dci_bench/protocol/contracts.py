@@ -72,6 +72,7 @@ if PROTOCOL_PROFILE != "v3":
                 "failure": "trajectory safety limit, sample timeout, context overflow, tool or model failure, or invalid final after one repair; no forced finalization",
             }
             _CONTRACT["repair_prompt_template"] = load_document_pools_v2()["prompt_policy"]["final_repair_prompt"]
+            _CONTRACT["graceful_final_prompt_template"] = load_document_pools_v2()["prompt_policy"]["final_graceful_prompt"]
         else:
             _CONTRACT["context_policy"]["max_total_model_tokens"] = int(pool["max_total_model_tokens"])
             _CONTRACT["budget_control"].update(deepcopy(budget_overrides(pool_name)))
@@ -92,8 +93,9 @@ if PROTOCOL_PROFILE != "v3":
                     tool["description"] = tool["description"].replace(
                         "20000 UTF-8 bytes", f"{pool['tool_result_max_bytes']} UTF-8 bytes"
                     )
-        for key in ("system_prompt", "query_prompt_template", "repair_prompt_template"):
-            _CONTRACT[key] = rewrite_document_id_prompt(_CONTRACT[key], pool_name)
+        for key in ("system_prompt", "query_prompt_template", "repair_prompt_template", "graceful_final_prompt_template"):
+            if key in _CONTRACT:
+                _CONTRACT[key] = rewrite_document_id_prompt(_CONTRACT[key], pool_name)
         for tool in _CONTRACT["tool_definitions"]:
             if isinstance(tool.get("description"), str):
                 tool["description"] = rewrite_document_id_prompt(tool["description"], pool_name)

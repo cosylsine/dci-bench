@@ -17,7 +17,8 @@ class Benchmark20LauncherTests(unittest.TestCase):
     def launch(self, *, mode=None, fail_stage="", memory="0.80", frozen=False,
                prepare_fail=False, ensure_fail=False, dry_run=False, warm=False, preflight_concurrency="4",
                full=False, concurrency="4", selected_budget=64000, inspect_timeout="600", fixed_budget=None,
-               resume=False, named_run=False, minicpm=False, gemma=False, qwen36=False, split=None, task_args=None):
+               resume=False, named_run=False, minicpm=False, gemma=False, qwen36=False, split=None,
+               task_args=None, vllm_version="0.19.1", extra_env=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             scripts = root / "scripts"
@@ -34,6 +35,10 @@ class Benchmark20LauncherTests(unittest.TestCase):
             text = text.replace("BENCH_ENV=/mnt/afs/250010100/miniconda/envs/dci-bench", f"BENCH_ENV={root}/env")
             text = text.replace("SERVING_ENV=/mnt/afs/250010100/miniconda/envs/dci-vllm-qwen38", f"SERVING_ENV={root}/env")
             text = text.replace("SERVING_ENV=/mnt/afs/250010100/miniconda/envs/dci-vllm-minicpm5", f"SERVING_ENV={root}/env")
+            text = text.replace(
+                'SERVING_ENV="${SERVING_ENV:-/mnt/afs/250010100/miniconda/envs/dci-vllm-minicpm5}"',
+                f'SERVING_ENV="${{SERVING_ENV:-{root}/env}}"',
+            )
             text = text.replace("MODEL_PATH=/mnt/afs2/202610/Qwen3.8-27B", f"MODEL_PATH={model}")
             text = text.replace("MODEL_PATH=/mnt/afs2/202611/embedding_models/dci-bench/pretrained_models/Qwen3.6-35B-A3B", f"MODEL_PATH={model}")
             text = text.replace("MODEL_PATH=/mnt/afs/share/gemma-4-31B-it", f"MODEL_PATH={model}")
@@ -43,6 +48,10 @@ class Benchmark20LauncherTests(unittest.TestCase):
                 launcher = scripts / "launch_benchmark20_qwen36_5090.sh"
                 shutil.copyfile(ROOT / "scripts" / launcher.name, launcher)
             shutil.copyfile(ROOT / "scripts/serve_vllm_qwen38.sh", scripts / "serve_vllm_qwen38.sh")
+            shutil.copyfile(
+                ROOT / "scripts/node_bridge_fetch_timeout.mjs",
+                scripts / "node_bridge_fetch_timeout.mjs",
+            )
             if minicpm:
                 (scripts / 'serve_sglang_minicpm5.sh').write_text('''#!/bin/bash
 set -euo pipefail
@@ -72,7 +81,7 @@ if args[0] == '-':
         exec(compile(source, '<launcher-inline>', 'exec'))
     sys.exit(0)
 if args[0] == '-c':
-    print('0.17.0')
+    print(os.environ.get('TEST_VLLM_VERSION', '0.19.1'))
     sys.exit(0)
 stage = pathlib.Path(args[0]).name
 if stage == 'run_benchmark_v2.py':
@@ -86,7 +95,8 @@ elif args[:2] == ['-m', 'dci_bench.backends.manifest']:
 with open(os.environ['TEST_TRACE'], 'a') as f:
     f.write(json.dumps({'stage': stage, 'args': args,
                         'worker': os.environ.get('VLLM_WORKER_CLS'),
-                        'memory': os.environ.get('VLLM_GPU_MEMORY_UTILIZATION')}) + '\\n')
+                        'memory': os.environ.get('VLLM_GPU_MEMORY_UTILIZATION'),
+                        'node_options': os.environ.get('NODE_OPTIONS')}) + '\\n')
 if stage == 'execute':
     output = pathlib.Path(args[args.index('--output')+1])
     output.mkdir(parents=True, exist_ok=True)
@@ -129,8 +139,11 @@ pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({'data':[{'
                    "VLLM_GPU_MEMORY_UTILIZATION": memory, "PREFLIGHT_CONCURRENCY": preflight_concurrency,
                    "INSPECT_PREFLIGHT_TIMEOUT_SECONDS": inspect_timeout,
                    "CONCURRENCY": concurrency, "TEST_SELECTED_BUDGET": json.dumps(selected_budget),
+                   "TEST_VLLM_VERSION": vllm_version,
                    "TEST_MODEL": ('Qwen3.6-35B-A3B' if qwen36 else 'gemma-4-31B-it' if gemma else
                                   'MiniCPM5-2B' if minicpm else 'Qwen3.8-27B')}
+            if extra_env:
+                env.update(extra_env)
             env.pop('DCI_RUNTIME_CONFIG', None)
             env.pop('DCI_RUNTIME_BUNDLE', None)
             if minicpm:
@@ -392,13 +405,18 @@ pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({'data':[{'
             "manifest", "serve", "harness_pilot_warmup.py", "check_model_harness.py", "execute"])
         serve = next(r for r in rows if r["stage"] == "serve")
         args = serve["args"]
-        for name, value in {"--worker-cls": "dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker",
-                            "--max-num-batched-tokens": "2048", "--max-model-len": "65536",
+        for name, value in {"--max-num-batched-tokens": "4096", "--max-model-len": "65536",
                             "--gpu-memory-utilization": "0.75", "--tensor-parallel-size": "4",
-                            "--dtype": "bfloat16", "--mamba-cache-mode": "align"}.items():
+                            "--dtype": "bfloat16", "--mamba-cache-mode": "align",
+                            "--max-cudagraph-capture-size": "32"}.items():
             self.assertEqual(args[args.index(name) + 1], value)
         self.assertIn('--enable-prefix-caching', args)
         self.assertIn('--enable-chunked-prefill', args)
+        self.assertNotIn('--enforce-eager', args)
+        self.assertNotIn('--worker-cls', args)
+        self.assertIsNone(serve["worker"])
+        execute = next(r for r in rows if r["stage"] == "execute")
+        self.assertIn("node_bridge_fetch_timeout.mjs", execute["node_options"] or "")
         manifest = next(r["args"] for r in rows if r["stage"] == "manifest")
         self.assertEqual(manifest[manifest.index("--gpu-memory-utilization") + 1], "0.75")
         self.assertIn('--enable-prefix-caching', manifest)
@@ -407,6 +425,25 @@ pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({'data':[{'
         self.assertEqual(warmup[warmup.index("--backend-manifest") + 1],
                          next(r["args"] for r in rows if r["stage"] == "manifest")[
                              manifest.index("--output") + 1])
+
+    def test_legacy_vllm_017_enables_gdn_worker_and_eager_fallback(self):
+        result, rows = self.launch(
+            vllm_version="0.17.0",
+            extra_env={"VLLM_ENFORCE_EAGER": "1"},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        serve = next(r for r in rows if r["stage"] == "serve")
+        args = serve["args"]
+        self.assertEqual(
+            args[args.index("--worker-cls") + 1],
+            "dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker",
+        )
+        self.assertIn("--enforce-eager", args)
+        self.assertNotIn("--max-cudagraph-capture-size", args)
+        self.assertEqual(
+            serve["worker"],
+            "dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker",
+        )
 
     def test_serving_diagnostic_skips_data_and_benchmark_but_requires_warmup(self):
         result, rows = self.launch(mode="--serving-smoke-only")
@@ -600,6 +637,34 @@ pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({'data':[{'
                     module.main()
                 child.assert_called_once()
                 self.assertEqual(child.call_args.args[0].max_concurrency, int(concurrency))
+
+    def test_optional_vendor_generation_env_vars_forward_only_when_set(self):
+        default_result, default_rows = self.launch(qwen36=True)
+        self.assertEqual(default_result.returncode, 0, default_result.stdout + default_result.stderr)
+        default_manifest = next(r['args'] for r in default_rows if r['stage'] == 'manifest')
+        for flag in ('--temperature', '--top-p', '--top-k', '--presence-penalty',
+                     '--enable-thinking', '--reasoning-effort', '--parallel-tool-calls'):
+            self.assertNotIn(flag, default_manifest)
+
+        with patch.dict(os.environ, {
+            'DCI_TEMPERATURE': '1.0',
+            'DCI_TOP_P': '0.95',
+            'DCI_TOP_K': '20',
+            'DCI_PRESENCE_PENALTY': '0.0',
+            'DCI_ENABLE_THINKING': '1',
+            'DCI_REASONING_EFFORT': 'high',
+            'DCI_PARALLEL_TOOL_CALLS': '1',
+        }):
+            result, rows = self.launch(qwen36=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        manifest = next(r['args'] for r in rows if r['stage'] == 'manifest')
+        self.assertEqual(manifest[manifest.index('--temperature') + 1], '1.0')
+        self.assertEqual(manifest[manifest.index('--top-p') + 1], '0.95')
+        self.assertEqual(manifest[manifest.index('--top-k') + 1], '20')
+        self.assertEqual(manifest[manifest.index('--presence-penalty') + 1], '0.0')
+        self.assertEqual(manifest[manifest.index('--reasoning-effort') + 1], 'high')
+        self.assertIn('--enable-thinking', manifest)
+        self.assertIn('--parallel-tool-calls', manifest)
 
 
 if __name__ == "__main__":
