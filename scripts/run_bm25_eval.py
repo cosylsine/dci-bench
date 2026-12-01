@@ -21,7 +21,7 @@ from dci_bench.data.document_pools import shared_pool_corpus
 from dci_bench.data.pipeline.retrieval import BM25Index
 from dci_bench.scoring.retrieval import score_query
 
-DEFAULT_SUITE = Path('/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1')
+DEFAULT_SUITE = Path('/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1')
 METRICS = ('recall_at_10', 'f1_at_10', 'ndcg_at_10')
 
 

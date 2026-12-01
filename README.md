@@ -2,55 +2,58 @@
 
 Benchmark for evaluating LLM **Direct Corpus Interaction (DCI)** capabilities — measuring how language models autonomously search, read, and rank evidence across raw document workspaces and code repositories without opaque vector-RAG abstractions.
 
-- **Interactive Progress Showcase (standalone HTML)**: [docs/project-progress-20261129/index.html](docs/project-progress-20261129/index.html)
-- **Full 16-Task Test Analysis Report**: [results/analysis/test16-round2-20261129/report.md](results/analysis/test16-round2-20261129/report.md)
-- **CPU BM25 Test Baseline**: [results/BM25/benchmark-v2-test-runs/20261129-pos10-test16-cpu8/report.md](results/BM25/benchmark-v2-test-runs/20261129-pos10-test16-cpu8/report.md)
+- **Interactive Progress Showcase (standalone HTML)**: [docs/project-progress-20261130/index.html](docs/project-progress-20261130/index.html)
+- **Full 18-Task Test Analysis Report**: [results/analysis/test18-round3-20261130/report.md](results/analysis/test18-round3-20261130/report.md)
+- **CPU BM25 18-Task Test Baseline**: [results/analysis/test18-round3-20261130/bm25_report.md](results/analysis/test18-round3-20261130/bm25_report.md)
 
 ---
 
-## Latest Evaluation Results (16 Active Tasks · `test` Split)
+## Latest Evaluation Results (18 Active Tasks · `test` Split)
 
-All models and the CPU BM25 baseline are evaluated on the exact same **800 unique `test` queries** (16 active tasks × 50 queries × 2 nested candidate tiers = **1,600 executions per system**, average 2.46 gold positives per query). Invalid/failed runs are scored `0.0` in all macro averages.
+All models and the CPU BM25 baseline are evaluated on the exact same **900 unique `test` queries** (18 active tasks × 50 queries × 2 nested candidate tiers = **1,800 executions per system**, average 2.45 gold positives per query). Invalid/failed runs are scored `0.0` in all macro averages. The active task list contains **10 English and 8 Chinese tasks**; the two remaining replacements are both Chinese.
 
 | System | Mean F1@10 ★ | Lite / Full F1@10 | Mean nDCG@10 | Mean Recall@10 | Avg Submitted Docs | Valid Rate |
 | :--- | ---: | :---: | ---: | ---: | ---: | ---: |
-| **Qwen3.8-27B** | **39.69%** | 39.93% / 39.46% | **61.69%** | **65.75%** | 5.79 | **98.00%** (1,568/1,600) |
-| **Gemma-4-31B-it** | **40.69%** | 41.34% / 40.05% | 51.32% | 52.00% | 3.54 | 96.56% (1,545/1,600) |
-| **Qwen3.6-35B-A3B** | **33.75%** | 34.34% / 33.15% | 57.82% | 63.96% | 7.08 | 93.19% (1,491/1,600) |
-| **BM25** (`k1=1.2, b=0.75`) | **13.87%** | 14.31% / 13.43% | 36.08% | 46.40% | 10.00 | 100.00% (1,600/1,600) |
+| **Gemma-4-31B-it** | **42.19%** | 42.75% / 41.63% | 52.27% | 52.91% | 3.50 | 96.78% (1,742/1,800) |
+| **Qwen3.8-27B** | 40.76% | 40.90% / 40.63% | **61.81%** | **65.70%** | 5.68 | 98.11% (1,766/1,800) |
+| **Qwen3.6-35B-A3B** | 35.24% | 35.90% / 34.57% | 58.55% | 64.68% | 6.99 | 93.83% (1,689/1,800) |
+| **BM25** (`k1=1.2, b=0.75`) | 14.03% | 14.58% / 13.49% | 35.77% | 46.25% | 10.00 | 100.00% (1,800/1,800) |
 
 <details>
 <summary>Breakdown by candidate tier (Lite 200 vs Full 1,000) with 95% paired-cluster bootstrap CIs</summary>
 
 | System | Tier | Valid | F1@10 ★ (95% CI) | nDCG@10 (95% CI) | Recall@10 (95% CI) | Avg Submitted |
 | :--- | :---: | :---: | :---: | :---: | :---: | ---: |
-| Qwen3.8-27B | Lite 200 | 785/800 (98.12%) | **39.93%** [38.16, 41.66] | 62.63% [60.36, 64.89] | 66.86% [64.17, 69.37] | 5.86 |
-| Qwen3.8-27B | Full 1000 | 783/800 (97.88%) | **39.46%** [37.68, 41.28] | 60.76% [58.42, 63.13] | 64.65% [62.12, 67.23] | 5.73 |
-| Gemma-4-31B-it | Lite 200 | 775/800 (96.88%) | **41.34%** [39.16, 43.50] | 52.06% [49.50, 54.46] | 52.75% [50.02, 55.39] | 3.52 |
-| Gemma-4-31B-it | Full 1000 | 770/800 (96.25%) | **40.05%** [37.88, 42.23] | 50.58% [48.05, 53.18] | 51.26% [48.53, 54.00] | 3.56 |
-| Qwen3.6-35B-A3B | Lite 200 | 748/800 (93.50%) | **34.34%** [32.66, 36.05] | 59.25% [56.77, 61.72] | 65.67% [63.18, 68.32] | 7.12 |
-| Qwen3.6-35B-A3B | Full 1000 | 743/800 (92.88%) | **33.15%** [31.31, 35.04] | 56.39% [53.90, 58.84] | 62.26% [59.65, 64.95] | 7.04 |
-| BM25 | Lite 200 | 800/800 (100.00%) | **14.31%** [13.49, 15.14] | 36.94% [34.66, 39.33] | 47.80% [45.15, 50.59] | 10.00 |
-| BM25 | Full 1000 | 800/800 (100.00%) | **13.43%** [12.61, 14.26] | 35.23% [32.89, 37.57] | 45.00% [42.30, 47.67] | 10.00 |
+| Gemma-4-31B-it | Lite 200 | 873/900 (97.00%) | 42.75% [40.58, 44.83] | 53.02% [50.51, 55.36] | 53.62% [51.06, 56.08] | 3.48 |
+| Gemma-4-31B-it | Full 1000 | 869/900 (96.56%) | 41.63% [39.44, 43.68] | 51.51% [48.97, 53.89] | 52.20% [49.52, 54.67] | 3.51 |
+| Qwen3.8-27B | Lite 200 | 883/900 (98.11%) | 40.90% [39.23, 42.65] | 62.54% [60.26, 64.70] | 66.62% [64.13, 69.06] | 5.73 |
+| Qwen3.8-27B | Full 1000 | 883/900 (98.11%) | 40.63% [38.85, 42.40] | 61.09% [58.75, 63.39] | 64.77% [62.21, 67.22] | 5.63 |
+| Qwen3.6-35B-A3B | Lite 200 | 847/900 (94.11%) | 35.90% [34.14, 37.62] | 60.00% [57.56, 62.34] | 66.33% [63.75, 68.85] | 7.02 |
+| Qwen3.6-35B-A3B | Full 1000 | 842/900 (93.56%) | 34.57% [32.85, 36.29] | 57.10% [54.68, 59.51] | 63.02% [60.36, 65.55] | 6.96 |
+| BM25 | Lite 200 | 900/900 (100.00%) | 14.58% [13.83, 15.38] | 36.73% [34.62, 38.96] | 48.01% [45.55, 50.62] | 10.00 |
+| BM25 | Full 1000 | 900/900 (100.00%) | 13.49% [12.73, 14.31] | 34.80% [32.55, 37.05] | 44.48% [41.83, 47.09] | 10.00 |
 
 </details>
+
+CIs use 2,000 paired cluster multiplier bootstrap replicates (`seed=42`), recomputed over all 18 tasks. Overall CIs and all paired differences are in the full report; Lite and Full share query-group weights in the overall analysis. Mean submitted count averages valid samples within each task, then weights tasks and tiers equally.
 
 **Metric definition (`dci_bench.scoring.retrieval`)**: Models may submit 1–10 unique document IDs per query. **`F1@10` (primary metric) uses the actual returned document count $|P| \in [1, 10]$ as the Precision denominator** — i.e., $P = \text{TP}/|P|$, $R = \text{TP}/|G|$, $F_1@10 = 2\,\text{TP}/(|P|+|G|)$ — and is reported alongside `nDCG@10`, `Recall@10`, and mean submitted count.
 
 ---
 
-## Document Benchmark Suite (`benchmark_v2_20261116_pos10_v1`)
+## Document Benchmark Suite (`benchmark_v2_20261130_enc_v1`)
 
 The benchmark covers **10 domains × native English/Chinese sources (20 tasks prepared)** with 1–10 labelled positives per query, seed-42 equivalence-group split isolation, and strictly nested candidate pools (**Lite 200 ⊂ Full 1,000**) containing 100% of labelled positives.
 
-| Split | Queries / Task | Total Executions (16 Active Tasks) | Total Executions (20 Tasks) |
+| Split | Queries / Task | Total Executions (18 Active Tasks) | Total Executions (20 Tasks) |
 | :--- | ---: | ---: | ---: |
-| `smoke` (subset of `dev`) | 1 | 32 | 40 |
-| `dev` | 10 | 320 | 400 |
-| `test` | 50 | 1,600 | 2,000 |
+| `smoke` (subset of `dev`) | 1 | 36 | 40 |
+| `dev` | 10 | 360 | 400 |
+| `test` | 50 | 1,800 | 2,000 |
 
-- **16 Active Formal Test Tasks**: `argumentation_{en,zh}`, `enterprise_en`, `finance_{en,zh}`, `general_qa_{en,zh}`, `legal_{en,zh}`, `medical_{en,zh}`, `scientific_en`, `software_{en,zh}`, `web_{en,zh}`.
-- **4 Tasks Under Source Replacement**: `encyclopedia_{en,zh}` (new MuSiQue / MIRACL-zh pools built and BM25-validated, awaiting suite integration), `scientific_zh`, and `enterprise_zh` (excluded from current macro scores due to keyword saturation on the original sources).
+- **18 Active Formal Test Tasks**: `encyclopedia_{en,zh}`, `argumentation_{en,zh}`, `enterprise_en`, `finance_{en,zh}`, `general_qa_{en,zh}`, `legal_{en,zh}`, `medical_{en,zh}`, `scientific_en`, `software_{en,zh}`, `web_{en,zh}`.
+- **New Encyclopedia Sources**: `encyclopedia_en` uses MuSiQue (`encyclopedia_musique_ans_dev`, 2–4 positives); `encyclopedia_zh` uses MIRACL-zh (`encyclopedia_miracl_zh_dev`, 1–7 positives). Both are included in the frozen suite and formal test results.
+- **2 Tasks Under Source Replacement**: `scientific_zh` and `enterprise_zh` remain excluded from current macro scores while replacement sources and human qrels are prepared.
 
 ---
 
@@ -71,24 +74,28 @@ Document evaluation runs under the **`dci-document-pool-v3-unbudgeted`** contrac
 
 ```bash
 PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
+SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1
 
 # Inspect tasks and built-in model presets
 $PY -m dci_bench --list-tasks --list-models
 
 # Print execution plan (default split: smoke; add --execute to run)
-$PY -m dci_bench --model Qwen3.8-27B --tasks web_en legal_en --split dev
+$PY -m dci_bench --model Qwen3.8-27B --suite "$SUITE" \
+  --tasks encyclopedia_en encyclopedia_zh --split dev
 
 # Run CPU data & Frozen sandbox preflight without loading a GPU model
 export DCI_RUNTIME_CONFIG="$PWD/configs/runtime/frozen-debian13.json"
 export DCI_RUNTIME_BUNDLE="$PWD/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar"
-$PY -m dci_bench --model Qwen3.8-27B --tasks web_en --split test --preflight-only
+$PY -m dci_bench --model Qwen3.8-27B --suite "$SUITE" \
+  --tasks encyclopedia_en encyclopedia_zh --split test --preflight-only
 
 # Execute on 4× RTX 5090 (or add --resume to continue an interrupted run)
-$PY -m dci_bench --model Qwen3.8-27B \
-  --tasks argumentation_en argumentation_zh enterprise_en finance_en finance_zh \
+$PY -m dci_bench --model Qwen3.8-27B --suite "$SUITE" \
+  --tasks argumentation_en argumentation_zh encyclopedia_en encyclopedia_zh \
+          enterprise_en finance_en finance_zh \
           general_qa_en general_qa_zh legal_en legal_zh medical_en medical_zh \
           scientific_en software_en software_zh web_en web_zh \
-  --split test --concurrency 8 --execute --output results/Qwen3.8-27B/my-test16
+  --split test --concurrency 8 --execute --output results/Qwen3.8-27B/my-test18
 ```
 
 Python interface (`pip install -e .` also provides the `dci-bench` CLI):
@@ -96,7 +103,7 @@ Python interface (`pip install -e .` also provides the `dci-bench` CLI):
 ```python
 from dci_bench import DCIBench, get_tasks
 
-evaluation = DCIBench(tasks=["web_en", "legal_en"])
+evaluation = DCIBench(tasks=["encyclopedia_en", "encyclopedia_zh"])
 summary = evaluation.run(
     model="Qwen3.8-27B",
     split="dev",
@@ -109,7 +116,11 @@ summary = evaluation.run(
 For any already running OpenAI-compatible server, supply `--backend-manifest` (and `--prices` for remote APIs). To run the deterministic CPU BM25 baseline on the frozen suite:
 
 ```bash
-$PY scripts/run_bm25_eval.py --split test --workers 8 \
+$PY scripts/run_bm25_eval.py --suite "$SUITE" --split test --workers 8 \
+  --tasks argumentation_en argumentation_zh encyclopedia_en encyclopedia_zh \
+          enterprise_en finance_en finance_zh general_qa_en general_qa_zh \
+          legal_en legal_zh medical_en medical_zh scientific_en \
+          software_en software_zh web_en web_zh \
   --output results/BM25/benchmark-v2-test-runs/custom-run
 ```
 

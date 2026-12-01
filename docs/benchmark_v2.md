@@ -87,8 +87,8 @@ from dci_bench import DCIBench, get_tasks
 print(get_tasks())
 evaluation = DCIBench(
     tasks=["scientific_zh", "enterprise_zh"],
-    # 可省略 suite，默认使用 BENCHMARK_SUITE 或 20261116 pos10 冻结套件。
-    suite="/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1",
+    # 可省略 suite，默认使用 BENCHMARK_SUITE 或 20261130 百科替换冻结套件。
+    suite="/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1",
 )
 summary = evaluation.run(
     model="Qwen3.8-27B",
@@ -99,8 +99,8 @@ summary = evaluation.run(
 ```
 
 本地 preset 使用各自启动器，Qwen 和 Gemma 4 使用 vLLM、MiniCPM 使用 SGLang；不会自动下载模型。
-统一入口默认选用 `benchmark_v2_20261116_pos10_v1`，可通过 `--suite` / `BENCHMARK_SUITE`
-覆盖。原有两个启动脚本也接受 `--tasks` 和 `--split`，且保持原有默认 split 和套件。
+统一入口默认选用 `benchmark_v2_20261130_enc_v1`，可通过 `--suite` / `BENCHMARK_SUITE`
+覆盖。各模型启动脚本也接受 `--tasks` 和 `--split`，默认套件统一指向新版百科套件。当前正式榜单覆盖 18 项活跃任务（EN 10 / ZH 8）；`scientific_zh`、`enterprise_zh` 待替换，完整 20 项任务定义仍保留。
 本地 preset 的 summary 位于 `<output>/<split>/summary.json`；传入 backend manifest
 直接使用服务时位于 `<output>/summary.json`。Python 接口自动读取对应路径。
 
@@ -116,7 +116,7 @@ summary = evaluation.run(
 ```bash
 cd /mnt/afs/250010100/zxp/dci-bench
 PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
-export BENCHMARK_SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1
+export BENCHMARK_SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1
 export DCI_RUNTIME_CONFIG="$PWD/configs/runtime/frozen-debian13.json"
 export DCI_RUNTIME_BUNDLE="$PWD/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}"
@@ -202,7 +202,7 @@ Bash 反馈现在明确保留 stdout、stderr、退出码及状态；空输出�
 在仓库根目录、具备已有模型和冻结数据的 GPU 节点执行。下列命令使用已完成正例数量修订的数据套件：
 
 ```bash
-export BENCHMARK_SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1
+export BENCHMARK_SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1
 export DCI_RUNTIME_CONFIG="$PWD/configs/runtime/frozen-debian13.json"
 export DCI_RUNTIME_BUNDLE="$PWD/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar"
 
@@ -255,7 +255,7 @@ bash scripts/launch_benchmark20_minicpm5_5090.sh \
 
 ```bash
 PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
-SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1
+SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1
 
 # 已有服务先验收完整链路。目录必须不存在；Frozen 部署应添加相同 --runtime-config。
 DCI_PROTOCOL_PROFILE=document-pool-v2-lite $PY scripts/check_model_harness.py \

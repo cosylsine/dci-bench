@@ -529,7 +529,7 @@ footer {{ padding: 28px 0 44px; font-size: 12.5px; color: var(--muted); display:
 }}
 </style>
 </head>
-<body>
+<body id="top" tabindex="-1">
 <div class="shell" id="top">
 <nav class="nav" aria-label="主导航">
   <a class="brand" href="#top">DCI-BENCH <span>/ 项目最新进展（2026-11-29）</span></a>
@@ -545,7 +545,7 @@ footer {{ padding: 28px 0 44px; font-size: 12.5px; color: var(--muted); display:
 
 <main>
 <!-- ==================== HERO & KPI ==================== -->
-<section id="overview">
+<section id="overview" tabindex="-1">
   <div class="hero">
     <div>
       <div class="eyebrow">DIRECT CORPUS INTERACTION BENCHMARK · PROGRESS REPORT</div>
@@ -591,7 +591,7 @@ footer {{ padding: 28px 0 44px; font-size: 12.5px; color: var(--muted); display:
 </section>
 
 <!-- ==================== 1. DATA PREPARATION ==================== -->
-<section id="data">
+<section id="data" tabindex="-1">
   <div class="eyebrow">SECTION 01 · DATA PREPARATION</div>
   <h2><span class="sec-num">01</span>数据准备情况：双语 10 领域覆盖与低区分度任务替换进展</h2>
   <p class="lead">
@@ -657,7 +657,7 @@ footer {{ padding: 28px 0 44px; font-size: 12.5px; color: var(--muted); display:
 </section>
 
 <!-- ==================== 2. PROTOCOL & FRAMEWORK ==================== -->
-<section id="framework">
+<section id="framework" tabindex="-1">
   <div class="eyebrow">SECTION 02 · PROTOCOL &amp; ARCHITECTURE</div>
   <h2><span class="sec-num">02</span>评测协议设计与框架实现</h2>
   <p class="lead">
@@ -822,7 +822,7 @@ footer {{ padding: 28px 0 44px; font-size: 12.5px; color: var(--muted); display:
 </section>
 
 <!-- ==================== 3. EVALUATION RESULTS ==================== -->
-<section id="results">
+<section id="results" tabindex="-1">
   <div class="eyebrow">SECTION 03 · 16-TASK BENCHMARK RESULTS</div>
   <h2><span class="sec-num">03</span>评测结果总览：三款模型与 BM25 基线（16 任务 Test 集）</h2>
   <p class="lead">
@@ -929,7 +929,7 @@ footer {{ padding: 28px 0 44px; font-size: 12.5px; color: var(--muted); display:
 </section>
 
 <!-- ==================== 4. DEEP ANALYSIS ==================== -->
-<section id="analysis">
+<section id="analysis" tabindex="-1">
   <div class="eyebrow">SECTION 04 · DIAGNOSTICS, SIGNIFICANCE &amp; VERIFICATION</div>
   <h2><span class="sec-num">04</span>深度分析：显著性检验、中英表现、交互效率与工程修复实证</h2>
 
@@ -969,7 +969,7 @@ footer {{ padding: 28px 0 44px; font-size: 12.5px; color: var(--muted); display:
 </section>
 
 <!-- ==================== 5. ROADMAP ==================== -->
-<section id="roadmap">
+<section id="roadmap" tabindex="-1">
   <div class="eyebrow">SECTION 05 · NEXT STEPS</div>
   <h2><span class="sec-num">05</span>阶段总结与下一步计划</h2>
   <div class="grid-2">
@@ -1002,6 +1002,23 @@ footer {{ padding: 28px 0 44px; font-size: 12.5px; color: var(--muted); display:
   <div>全部 6,400 条评测轨迹、哈希清单与运行配置均不可变归档于仓库本地结果目录。</div>
 </footer>
 </div>
+
+<script>
+// Keep navigation inside the report when an embedded preview inherits the host URL.
+document.addEventListener("click", (event) => {{
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest('a[href^="#"]');
+  if (!link) return;
+  const target = document.getElementById(link.getAttribute("href").slice(1));
+  if (!target) return;
+  event.preventDefault();
+  target.focus({{ preventScroll: true }});
+  target.scrollIntoView({{
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    block: "start"
+  }});
+}}, true);
+</script>
 
 <script>
 const DATA = {payload_json};

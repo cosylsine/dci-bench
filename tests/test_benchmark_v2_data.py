@@ -170,6 +170,22 @@ class BenchmarkV2ManifestTests(unittest.TestCase):
         self.assertEqual(config["tiers"]["full"]["capacity"], FULL_CAPACITY)
         self.assertTrue(config["provenance_policy"]["unknown_requires_explicit_override_with_evidence"])
 
+    def test_default_encyclopedia_sources_are_native_musique_and_miracl(self):
+        config = load_benchmark_config()
+        for task, source_id in (
+            ("encyclopedia_en", "encyclopedia_musique_ans_dev"),
+            ("encyclopedia_zh", "encyclopedia_miracl_zh_dev"),
+        ):
+            with self.subTest(task=task):
+                source = config["sources"][task]
+                self.assertEqual(source["status"], "eligible")
+                self.assertEqual(len(source["candidates"]), 1)
+                candidate = source["candidates"][0]
+                self.assertEqual(candidate["source_id"], source_id)
+                self.assertEqual(candidate["source_family"], source_id)
+                self.assertEqual(candidate["provenance"], "native")
+                self.assertEqual(candidate["role"], "preferred_native")
+
 
 class BenchmarkV2PrepareAuditTests(unittest.TestCase):
     @staticmethod

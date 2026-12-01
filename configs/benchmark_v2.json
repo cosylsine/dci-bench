@@ -91,35 +91,28 @@
       "status": "eligible"
     },
     "encyclopedia_en": {
+      "status": "eligible",
       "candidates": [
         {
-          "evidence": "data_matrix.sources[gapfill_mlqa_en]",
+          "source_id": "encyclopedia_musique_ans_dev",
+          "source_family": "encyclopedia_musique_ans_dev",
           "provenance": "native",
           "role": "preferred_native",
-          "source_family": "MLQA",
-          "source_id": "gapfill_mlqa_en"
+          "evidence": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/encyclopedia_20261123_v1/pools/encyclopedia_musique_ans_dev/catalog-row.json"
         }
-      ],
-      "status": "eligible"
+      ]
     },
     "encyclopedia_zh": {
+      "status": "eligible",
       "candidates": [
         {
-          "evidence": "data_matrix.sources[qa_cmrc2018_zh]",
+          "source_id": "encyclopedia_miracl_zh_dev",
+          "source_family": "encyclopedia_miracl_zh_dev",
           "provenance": "native",
           "role": "preferred_native",
-          "source_family": "CMRC2018",
-          "source_id": "qa_cmrc2018_zh"
-        },
-        {
-          "evidence": "data_matrix.sources[gapfill_mlqa_zh]",
-          "provenance": "translated",
-          "role": "supplementary_translated",
-          "source_family": "MLQA",
-          "source_id": "gapfill_mlqa_zh"
+          "evidence": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/encyclopedia_20261123_v1/pools/encyclopedia_miracl_zh_dev/catalog-row.json"
         }
-      ],
-      "status": "eligible"
+      ]
     },
     "enterprise_en": {
       "candidates": [

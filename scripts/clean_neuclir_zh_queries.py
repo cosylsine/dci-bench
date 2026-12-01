@@ -378,7 +378,7 @@ def main():
     parser.add_argument('--output-dir', type=Path, required=True)
     parser.add_argument('--review', type=Path, required=True)
     parser.add_argument('--raw-dir', type=Path, default=Path('/mnt/afs2/202611/embedding_models/dci-bench/raw_data/neuclirtech_zh_20261119'))
-    parser.add_argument('--reference-suite', type=Path, default=Path('/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261116_pos10_v1'))
+    parser.add_argument('--reference-suite', type=Path, default=Path('/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1'))
     args = parser.parse_args()
     print(json.dumps(clean(args), ensure_ascii=False, indent=2))
 

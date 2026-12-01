@@ -1,0 +1,22 @@
+{
+  "html": "/mnt/afs/250010100/zxp/dci-bench/docs/project-progress-20261130/index.html",
+  "embedded_js_syntax_checks": 2,
+  "interaction_cases": 149,
+  "css_bytes": 19640,
+  "css_changed_bytes": 0,
+  "css_sha256": "ee1988a06cb933589512bdc86ae85d8953d23324e5940301fb541f00e98a37c1",
+  "architecture_svg_unchanged": true,
+  "chart_functions_unchanged": true,
+  "colors_unchanged": true,
+  "data_active_tasks": 18,
+  "data_pending_tasks": 2,
+  "test_tasks": 18,
+  "languages": {
+    "en": 10,
+    "zh": 8
+  },
+  "systems": 4,
+  "task_matrix_rows": 72,
+  "offline_self_contained": true,
+  "validation_mode": "Node VM + linkedom DOM; no browser layout engine"
+}

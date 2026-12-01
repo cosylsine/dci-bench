@@ -34,7 +34,7 @@ class EvaluationInterfaceTests(unittest.TestCase):
         self.assertEqual(listing['models'], ['MiniCPM5-2B', 'Qwen3.6-35B-A3B', 'Qwen3.8-27B', 'gemma-4-31B-it'])
 
     def test_default_is_a_metadata_plan_even_if_dry_run_environment_is_disabled(self):
-        with patch.dict('os.environ', {'DRY_RUN': '0'}), \
+        with patch.dict('os.environ', {'DRY_RUN': '0'}, clear=True), \
                 patch.object(cli.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as spawn:
             self.assertEqual(cli.main(['--model', 'Qwen3.8-27B', '--tasks', 'scientific_zh',
                                        '--tasks', 'enterprise_zh', '--full']), 0)
@@ -43,6 +43,8 @@ class EvaluationInterfaceTests(unittest.TestCase):
         self.assertNotIn('--execute', command)
         self.assertEqual(command[command.index('--split') + 1], 'test')
         self.assertEqual(command[command.index('--model') + 1], 'Qwen3.8-27B')
+        self.assertEqual(command[command.index('--suite') + 1],
+                         '/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1')
         self.assertEqual(command[command.index('--tasks') + 1:], ['scientific_zh', 'enterprise_zh'])
 
     def test_local_presets_select_their_established_serving_launchers(self):

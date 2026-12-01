@@ -8,7 +8,7 @@ BENCH_ENV=/mnt/afs/250010100/miniconda/envs/dci-bench
 SERVING_ENV="${SERVING_ENV:-/mnt/afs/250010100/miniconda/envs/dci-vllm-minicpm5}"
 BENCH_PY="$BENCH_ENV/bin/python"
 SERVING_PY="$SERVING_ENV/bin/python"
-SUITE="${BENCHMARK_SUITE:-/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261103_v1}"
+SUITE="${BENCHMARK_SUITE:-/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1}"
 
 FULL=0
 MODEL_KEY=Qwen3.8-27B
