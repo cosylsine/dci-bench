@@ -85,6 +85,7 @@ _ALLOWED_UNBUDGETED_GENERATION_KEYS = frozenset(
         "enable_thinking",
         "top_p",
         "top_k",
+        "min_p",
         "presence_penalty",
         "reasoning_effort",
         "parallel_tool_calls",
@@ -162,6 +163,10 @@ def _resolved_generation_config(
             if isinstance(value, bool) or not isinstance(value, int) or (value != -1 and value < 1):
                 raise ValueError("backend generation_config.top_k must be -1 or a positive integer")
             resolved["top_k"] = value
+        elif key == "min_p" and value is not None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not (0 <= value <= 1):
+                raise ValueError("backend generation_config.min_p must be in [0, 1]")
+            resolved["min_p"] = value
         elif key == "presence_penalty" and value is not None:
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not (-2 <= value <= 2):
                 raise ValueError("backend generation_config.presence_penalty must be in [-2, 2]")
@@ -298,6 +303,7 @@ def build_sglang_manifest(
     dtype: str,
     max_running_requests: int | None = None,
     mem_fraction_static: float | None = None,
+    reasoning_parser: str | None = None,
     generation_config: dict[str, Any] | None = None,
     runtime_info_path: Path | None = None,
     adapter: str = "openai-chat-completions",
@@ -356,6 +362,8 @@ def build_sglang_manifest(
         if not 0 < mem_fraction_static < 1:
             raise ValueError('mem_fraction_static must be between zero and one')
         payload['backend']['mem_fraction_static'] = mem_fraction_static
+    if reasoning_parser is not None:
+        payload['backend']['reasoning_parser'] = reasoning_parser
     if thinking_policy is not None:
         payload["backend"]["thinking_policy"] = deepcopy(thinking_policy)
     runtime_info = _load_runtime_info(runtime_info_path)
@@ -573,6 +581,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--temperature", type=float)
     parser.add_argument("--top-p", type=float)
     parser.add_argument("--top-k", type=int)
+    parser.add_argument("--min-p", type=float)
     parser.add_argument("--presence-penalty", type=float)
     parser.add_argument("--enable-thinking", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--reasoning-effort")
@@ -599,6 +608,7 @@ def main() -> None:
         ("temperature", "temperature"),
         ("top_p", "top_p"),
         ("top_k", "top_k"),
+        ("min_p", "min_p"),
         ("presence_penalty", "presence_penalty"),
         ("enable_thinking", "enable_thinking"),
         ("reasoning_effort", "reasoning_effort"),
@@ -643,6 +653,7 @@ def main() -> None:
             sampling_backend=args.sampling_backend,
             max_running_requests=args.max_running_requests,
             mem_fraction_static=args.mem_fraction_static,
+            reasoning_parser=args.reasoning_parser,
         )
     write_json_atomic(args.output, manifest)
     print(args.output)

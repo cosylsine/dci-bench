@@ -83,6 +83,11 @@ TP_SIZE="${TP_SIZE:-1}"
 CONTEXT_LENGTH="${CONTEXT_LENGTH:-65536}"
 DTYPE="${DTYPE:-bfloat16}"
 TOOL_CALL_PARSER="${TOOL_CALL_PARSER:-minicpm5}"
+REASONING_PARSER="${REASONING_PARSER:-}"
+REASONING_ARGS=()
+if [[ -n "$REASONING_PARSER" ]]; then
+  REASONING_ARGS=(--reasoning-parser "$REASONING_PARSER")
+fi
 # The environment's FlashInfer sampling extension may require a runtime JIT
 # build. Use SGLang's native PyTorch sampler by default so serving does not
 # depend on an exactly matched nvcc/header wheel pair.
@@ -265,7 +270,7 @@ export CXX="${SELECTED_JIT_CXX}"
 JIT_COMPILER_VERSION="$("${SELECTED_JIT_CXX}" --version 2>&1 | sed -n '1p')"
 echo "[DCI] JIT host compiler: ${SELECTED_JIT_CXX} (${JIT_COMPILER_VERSION})"
 
-export MODEL_PATH MODEL_KEY SERVED_MODEL_NAME BACKEND_BASE_URL TOOL_CALL_PARSER SAMPLING_BACKEND TP_SIZE CONTEXT_LENGTH DTYPE
+export MODEL_PATH MODEL_KEY SERVED_MODEL_NAME BACKEND_BASE_URL TOOL_CALL_PARSER REASONING_PARSER SAMPLING_BACKEND TP_SIZE CONTEXT_LENGTH DTYPE
 python - <<'PY'
 import json
 import os
@@ -335,6 +340,7 @@ expected = {
     "model.served_model_name": (model["served_model_name"], os.environ["SERVED_MODEL_NAME"]),
     "backend.base_url": (backend["base_url"], sanitize_base_url(os.environ["BACKEND_BASE_URL"])),
     "backend.tool_call_parser": (backend["tool_call_parser"], os.environ["TOOL_CALL_PARSER"]),
+    "backend.reasoning_parser": (backend.get("reasoning_parser"), os.environ.get("REASONING_PARSER") or None),
     "backend.sampling_backend": (backend["sampling_backend"], os.environ["SAMPLING_BACKEND"]),
     "backend.tensor_parallel_size": (backend["tensor_parallel_size"], int(os.environ["TP_SIZE"])),
     "backend.context_length": (backend["context_length"], int(os.environ["CONTEXT_LENGTH"])),
@@ -355,6 +361,7 @@ else
     --sglang-version "${SGLANG_VERSION}" \
     "${MANIFEST_REVISION_ARGS[@]}" \
     --tool-call-parser "${TOOL_CALL_PARSER}" \
+    "${REASONING_ARGS[@]}" \
     --sampling-backend "${SAMPLING_BACKEND}" \
     --tensor-parallel-size "${TP_SIZE}" \
     --context-length "${CONTEXT_LENGTH}" \
@@ -373,6 +380,7 @@ CMD=(
   --dtype "${DTYPE}"
   --tool-call-parser "${TOOL_CALL_PARSER}"
   --sampling-backend "${SAMPLING_BACKEND}"
+  "${REASONING_ARGS[@]}"
 )
 if [[ -n "${SGLANG_EXTRA_ARGS}" ]]; then
   read -r -a USER_EXTRA_ARGS <<<"${SGLANG_EXTRA_ARGS}"

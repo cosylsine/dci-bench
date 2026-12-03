@@ -3,6 +3,7 @@
 Benchmark for evaluating LLM **Direct Corpus Interaction (DCI)** capabilities — measuring how language models autonomously search, read, and rank evidence across raw document workspaces and code repositories without opaque vector-RAG abstractions.
 
 - **Interactive Progress Showcase (standalone HTML)**: [docs/project-progress-20261130/index.html](docs/project-progress-20261130/index.html)
+- **Current 20-Task Data Suite**: [2026-12-03 assembly and acceptance](docs/benchmark20_20261203.md)
 - **Full 18-Task Test Analysis Report**: [results/analysis/test18-round3-20261130/report.md](results/analysis/test18-round3-20261130/report.md)
 - **CPU BM25 18-Task Test Baseline**: [results/analysis/test18-round3-20261130/bm25_report.md](results/analysis/test18-round3-20261130/bm25_report.md)
 
@@ -10,7 +11,7 @@ Benchmark for evaluating LLM **Direct Corpus Interaction (DCI)** capabilities �
 
 ## Latest Evaluation Results (18 Active Tasks · `test` Split)
 
-All models and the CPU BM25 baseline are evaluated on the exact same **900 unique `test` queries** (18 active tasks × 50 queries × 2 nested candidate tiers = **1,800 executions per system**, average 2.45 gold positives per query). Invalid/failed runs are scored `0.0` in all macro averages. The active task list contains **10 English and 8 Chinese tasks**; the two remaining replacements are both Chinese.
+All models and the CPU BM25 baseline below were evaluated on the exact same **900 unique `test` queries** (18 tasks × 50 queries × 2 nested candidate tiers = **1,800 executions per system**, average 2.45 gold positives per query). Invalid/failed runs are scored `0.0` in all macro averages. These published results cover **10 English and 8 Chinese tasks**. The new 20-task data suite adds the two Chinese replacements; these historical scores remain 18-task results.
 
 | System | Mean F1@10 ★ | Lite / Full F1@10 | Mean nDCG@10 | Mean Recall@10 | Avg Submitted Docs | Valid Rate |
 | :--- | ---: | :---: | ---: | ---: | ---: | ---: |
@@ -41,9 +42,9 @@ CIs use 2,000 paired cluster multiplier bootstrap replicates (`seed=42`), recomp
 
 ---
 
-## Document Benchmark Suite (`benchmark_v2_20261130_enc_v1`)
+## Document Benchmark Suite (`benchmark_v2_20261203_20tasks_v1`)
 
-The benchmark covers **10 domains × native English/Chinese sources (20 tasks prepared)** with 1–10 labelled positives per query, seed-42 equivalence-group split isolation, and strictly nested candidate pools (**Lite 200 ⊂ Full 1,000**) containing 100% of labelled positives.
+The current data suite covers **10 domains × English/Chinese (20 tasks, EN10/ZH10)** with 1–10 retained labelled positives per query, seed-42 equivalence-group split isolation, and strictly nested candidate pools (**Lite 200 ⊂ Full 1,000**). `scientific_zh` uses the accepted NeuCLIRTech cap5/gain3-priority derivative; `enterprise_zh` uses the reviewed Hy-MT3 v2 translation of WixQA. Both retain explicit `translated` provenance. The original 18 task selections are unchanged.
 
 | Split | Queries / Task | Total Executions (18 Active Tasks) | Total Executions (20 Tasks) |
 | :--- | ---: | ---: | ---: |
@@ -53,7 +54,7 @@ The benchmark covers **10 domains × native English/Chinese sources (20 tasks pr
 
 - **18 Active Formal Test Tasks**: `encyclopedia_{en,zh}`, `argumentation_{en,zh}`, `enterprise_en`, `finance_{en,zh}`, `general_qa_{en,zh}`, `legal_{en,zh}`, `medical_{en,zh}`, `scientific_en`, `software_{en,zh}`, `web_{en,zh}`.
 - **New Encyclopedia Sources**: `encyclopedia_en` uses MuSiQue (`encyclopedia_musique_ans_dev`, 2–4 positives); `encyclopedia_zh` uses MIRACL-zh (`encyclopedia_miracl_zh_dev`, 1–7 positives). Both are included in the frozen suite and formal test results.
-- **2 Tasks Under Source Replacement**: `scientific_zh` and `enterprise_zh` remain excluded from current macro scores while replacement sources and human qrels are prepared.
+- **Two Accepted Chinese Replacements**: `scientific_zh` preserves graded 1/3 labels and excludes unselected original positives from its cap5 pools. `enterprise_zh` preserves English candidates, qrels and parallel query groups. Their adoption completes the data suite; full 20-task model results have not yet been produced.
 
 ---
 
@@ -65,6 +66,7 @@ Document evaluation runs under the **`dci-document-pool-v3-unbudgeted`** contrac
 - **Anti-Loop Guardrails & Receipts**: Per-turn status footer showing remaining turns/context; soft/hard repeat detection (2/4) and ping-pong detection (2/3); at least one nonempty host `read` receipt is required before submission (`bash` reads do not count as receipts).
 - **Isolated Read-Only Execution**: Host orchestrator (Inspect AI + Pi-DCI + XML `<tool_call>` bridge recovery + hidden `qrels` scorer) stays on the host while every `bash` call runs inside network-disabled `bubblewrap` mounting the Frozen Debian 13 RootFS and per-query corpus read-only with an isolated `/scratch` workspace.
 - **Local Serving Setup**: `Qwen3.8-27B`, `Qwen3.6-35B-A3B`, and `gemma-4-31B-it` run on 4× RTX 5090 (BF16, TP=4, 65,536 context, `enable_thinking=true`, `temperature=1.0`, `top_p=0.95`) via vLLM.
+- **Small-Model 18-Task Launchers**: `scripts/launch_benchmark18_minicpm5_5090.sh` (SGLang) and `scripts/launch_benchmark18_gemma4_e4b_5090.sh` (vLLM) run the published EN10/ZH8 test scope on 4× RTX 5090, with 1,800 Lite/Full executions per model and `--resume-run` recovery. See [launch commands and defaults](docs/benchmark_v2.md#small-model-test18).
 
 ---
 
@@ -74,7 +76,7 @@ Document evaluation runs under the **`dci-document-pool-v3-unbudgeted`** contrac
 
 ```bash
 PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
-SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1
+SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261203_20tasks_v1
 
 # Inspect tasks and built-in model presets
 $PY -m dci_bench --list-tasks --list-models

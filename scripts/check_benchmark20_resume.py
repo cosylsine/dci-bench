@@ -44,7 +44,8 @@ def main(argv=None):
     parser.add_argument('--split', choices=['smoke', 'test', 'dev'], default='test')
     parser.add_argument('--tasks', '--task', dest='tasks', action='append', nargs='+',
                         help='selected task names; repeat the option or pass comma-delimited values')
-    parser.add_argument('--model-key', choices=['Qwen3.8-27B', 'Qwen3.6-35B-A3B', 'MiniCPM5-2B', 'gemma-4-31B-it'],
+    parser.add_argument('--model-key', choices=['Qwen3.8-27B', 'Qwen3.6-35B-A3B', 'MiniCPM5-2B',
+                                              'gemma-4-31B-it', 'gemma-4-E4B-it'],
                         default='Qwen3.8-27B')
     args = parser.parse_args(argv)
     if args.legacy_token_budget is not None:
@@ -63,7 +64,7 @@ def main(argv=None):
     if backend_path.is_file():
         manifest = load_backend_manifest(backend_path)
         minicpm = args.model_key == 'MiniCPM5-2B'
-        gemma = args.model_key == 'gemma-4-31B-it'
+        gemma = args.model_key in ('gemma-4-31B-it', 'gemma-4-E4B-it')
         expected = {
             'kind': 'sglang' if minicpm else 'vllm', 'context_length': 65536, 'tensor_parallel_size': 4,
             'dtype': 'bfloat16',
@@ -74,6 +75,7 @@ def main(argv=None):
             expected.update(
                 max_running_requests=args.concurrency, sampling_backend='pytorch',
                 mem_fraction_static=float(os.environ['SGLANG_MEM_FRACTION_STATIC']),
+                reasoning_parser=os.environ.get('REASONING_PARSER') or None,
             )
         else:
             expected.update(
@@ -88,6 +90,29 @@ def main(argv=None):
         for key, value in expected.items():
             if manifest['backend'].get(key) != value:
                 raise ValueError('resume serving configuration differs: ' + key)
+        requested_generation = {}
+        for key, variable, convert in (
+            ('temperature', 'DCI_TEMPERATURE', float),
+            ('top_p', 'DCI_TOP_P', float),
+            ('top_k', 'DCI_TOP_K', int),
+            ('min_p', 'DCI_MIN_P', float),
+            ('presence_penalty', 'DCI_PRESENCE_PENALTY', float),
+            ('reasoning_effort', 'DCI_REASONING_EFFORT', str),
+        ):
+            value = os.environ.get(variable)
+            if value:
+                requested_generation[key] = convert(value)
+        for key, variable in (('enable_thinking', 'DCI_ENABLE_THINKING'),
+                              ('parallel_tool_calls', 'DCI_PARALLEL_TOOL_CALLS')):
+            value = os.environ.get(variable)
+            if value:
+                if value not in ('0', '1', 'false', 'true'):
+                    raise ValueError(variable + ' must be 0, 1, false or true')
+                requested_generation[key] = value in ('1', 'true')
+        for key, value in requested_generation.items():
+            if manifest['backend']['generation_config'].get(key) != value:
+                raise ValueError('resume generation configuration differs: ' + key
+                                 + '; start a new run directory for the new settings')
         model_path = Path(os.environ['MODEL_PATH']).resolve()
         for key, value in {
             'model_key': args.model_key, 'served_model_name': args.model_key,

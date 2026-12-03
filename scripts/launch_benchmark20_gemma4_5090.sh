@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
-# Gemma 4 31B IT on four RTX 5090 GPUs. Default: plan only.
+# Gemma 4 31B/E4B IT on four RTX 5090 GPUs. Default: plan only.
 set -Eeuo pipefail
 
 REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR"
-BENCH_ENV=/mnt/afs/250010100/miniconda/envs/dci-bench
+BENCH_ENV="${BENCH_ENV:-/mnt/afs/250010100/miniconda/envs/dci-bench}"
 # This existing vLLM 0.19.1 environment includes Gemma 4 and sm120 support.
-SERVING_ENV=/mnt/afs/250010100/miniconda/envs/dci-vllm-minicpm5
+SERVING_ENV="${SERVING_ENV:-/mnt/afs/250010100/miniconda/envs/dci-vllm-minicpm5}"
 BENCH_PY="$BENCH_ENV/bin/python"
 SERVING_PY="$SERVING_ENV/bin/python"
-SUITE="${BENCHMARK_SUITE:-/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1}"
+SUITE="${BENCHMARK_SUITE:-/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261203_20tasks_v1}"
 
 FULL=0
+MODEL_KEY=gemma-4-31B-it
 MODE=run
 SPLIT=''
 SPLIT_SET=0
@@ -23,6 +24,13 @@ while (( $# )); do
   arg="$1"
   shift
   case "$arg" in
+    --model)
+      (( $# )) || { echo '--model requires gemma-4-31B-it or gemma-4-E4B-it' >&2; exit 2; }
+      case "$1" in
+        gemma-4-31B-it|gemma-4-E4B-it) MODEL_KEY="$1" ;;
+        *) echo 'Unsupported Gemma 4 model preset' >&2; exit 2 ;;
+      esac
+      shift ;;
     --full)
       [[ "$SPLIT_SET" == 0 ]] || { echo '--full cannot be combined with --split' >&2; exit 2; }
       FULL=1 ;;
@@ -53,7 +61,7 @@ while (( $# )); do
     --preflight-only|--serving-smoke-only)
       [[ "$MODE" == run ]] || { echo 'Choose one diagnostic mode' >&2; exit 2; }
       MODE="$arg" ;;
-    *) echo 'Usage: DRY_RUN=0 bash scripts/launch_benchmark20_gemma4_5090.sh [--full | --split smoke|dev|test] [--tasks TASK [...]] [--run-dir DIR | --resume-run DIR] [--preflight-only|--serving-smoke-only]' >&2; exit 2 ;;
+    *) echo 'Usage: DRY_RUN=0 bash scripts/launch_benchmark20_gemma4_5090.sh [--model gemma-4-31B-it|gemma-4-E4B-it] [--full | --split smoke|dev|test] [--tasks TASK [...]] [--run-dir DIR | --resume-run DIR] [--preflight-only|--serving-smoke-only]' >&2; exit 2 ;;
   esac
 done
 if [[ "$FULL" == 1 ]]; then
@@ -91,7 +99,11 @@ export NODE_OPTIONS="--import $REPO_DIR/scripts/node_bridge_fetch_timeout.mjs"
 export NO_PROXY="${NO_PROXY:-},localhost,127.0.0.1,::1"
 export no_proxy="$NO_PROXY"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0,1,2,3}"
-export MODEL_PATH=/mnt/afs/share/gemma-4-31B-it SERVED_MODEL_NAME=gemma-4-31B-it
+export MODEL_PATH=/mnt/afs/share/gemma-4-31B-it
+if [[ "$MODEL_KEY" == gemma-4-E4B-it ]]; then
+  export MODEL_PATH=/mnt/afs2/202611/embedding_models/dci-bench/pretrained_models/gemma-4-E4B-it
+fi
+export SERVED_MODEL_NAME="$MODEL_KEY"
 export TENSOR_PARALLEL_SIZE=4 MAX_MODEL_LEN=65536 DTYPE=bfloat16
 export TOOL_CALL_PARSER=gemma4 REASONING_PARSER=gemma4 LANGUAGE_MODEL_ONLY=1
 export VLLM_HOST=127.0.0.1 VLLM_PORT="${VLLM_PORT:-29299}"
@@ -111,12 +123,13 @@ export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 unset DCI_DOCUMENT_TOKEN_BUDGET
 BRIDGE_PORT="${BRIDGE_PORT:-29331}"
 
-[[ -x "$BENCH_PY" && -x "$SERVING_PY" && -f "$MODEL_PATH/config.json" ]]
+[[ -x "$BENCH_PY" && -x "$SERVING_PY" ]] || { echo 'Missing benchmark/serving Python environment' >&2; exit 2; }
+[[ -f "$MODEL_PATH/config.json" ]] || { echo "Missing model: $MODEL_PATH/config.json" >&2; exit 2; }
 runner=("$BENCH_PY" scripts/run_benchmark_v2.py --suite "$SUITE" --model "$SERVED_MODEL_NAME"
         --concurrency "$CONCURRENCY" --bridge-port "$BRIDGE_PORT")
 runner+=("${TASK_ARGS[@]}")
 runtime_args=()
-if [[ -n "${DCI_RUNTIME_CONFIG:-}" ]]; then
+if [[ -n "${DCI_RUNTIME_CONFIG:-}" && ( "${DRY_RUN:-1}" == 0 || "$MODE" == --preflight-only ) ]]; then
   DCI_RUNTIME_CONFIG="$(realpath -e -- "$DCI_RUNTIME_CONFIG")"
   export DCI_RUNTIME_CONFIG DCI_BENCH_PYTHON="$BENCH_PY"
   runtime_args=(--runtime-config "$DCI_RUNTIME_CONFIG")
@@ -135,7 +148,7 @@ if [[ "${DRY_RUN:-1}" != 0 && "$MODE" != --preflight-only ]]; then
   exit 0
 fi
 
-RUN_ROOT="$REPO_DIR/results/gemma-4-31B-it/benchmark-v2-$RUN_KIND-runs"
+RUN_ROOT="$REPO_DIR/results/$MODEL_KEY/benchmark-v2-$RUN_KIND-runs"
 mkdir -p "$RUN_ROOT"
 if [[ -n "$RESUME_RUN" ]]; then
   RUN_DIR="$(realpath -e -- "$RESUME_RUN")"
@@ -224,6 +237,7 @@ else
   [[ -n "${DCI_TEMPERATURE:-}" ]] && manifest_gen_args+=(--temperature "$DCI_TEMPERATURE")
   [[ -n "${DCI_TOP_P:-}" ]] && manifest_gen_args+=(--top-p "$DCI_TOP_P")
   [[ -n "${DCI_TOP_K:-}" ]] && manifest_gen_args+=(--top-k "$DCI_TOP_K")
+  [[ -n "${DCI_MIN_P:-}" ]] && manifest_gen_args+=(--min-p "$DCI_MIN_P")
   [[ -n "${DCI_PRESENCE_PENALTY:-}" ]] && manifest_gen_args+=(--presence-penalty "$DCI_PRESENCE_PENALTY")
   [[ -n "${DCI_REASONING_EFFORT:-}" ]] && manifest_gen_args+=(--reasoning-effort "$DCI_REASONING_EFFORT")
   if [[ "${DCI_ENABLE_THINKING:-}" == "1" || "${DCI_ENABLE_THINKING:-}" == "true" ]]; then

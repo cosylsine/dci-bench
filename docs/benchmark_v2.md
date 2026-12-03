@@ -1,5 +1,9 @@
 # DCI-Bench Lite / Full 执行说明
 
+当前默认数据为 `benchmark_v2_20261203_20tasks_v1`，20 任务（EN10/ZH10）已组成完整 suite。
+原 18 项选择保持不变；中文科研采用 NeuCLIRTech cap5/gain3-priority，中文企业采用 Hy-MT3 v2 修订译文，均标记为 `translated`。
+数据接入与清理记录见 [2026-12-03 验收说明](benchmark20_20261203.md)。已有榜单仍为历史 18 任务成绩。
+
 2026-11-18 起，文档评测采用 `dci-document-pool-v3-unbudgeted` 运行协议。
 候选数据仍使用已有的 `document-pool-v2-lite` / `document-pool-v2-full` 清单：
 Lite 每题 200 篇，Full 每题 1,000 篇；20 个任务、每任务 50 道正式题，合计 2,000 次执行。
@@ -88,7 +92,7 @@ print(get_tasks())
 evaluation = DCIBench(
     tasks=["scientific_zh", "enterprise_zh"],
     # 可省略 suite，默认使用 BENCHMARK_SUITE 或 20261130 百科替换冻结套件。
-    suite="/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1",
+    suite="/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261203_20tasks_v1",
 )
 summary = evaluation.run(
     model="Qwen3.8-27B",
@@ -99,8 +103,8 @@ summary = evaluation.run(
 ```
 
 本地 preset 使用各自启动器，Qwen 和 Gemma 4 使用 vLLM、MiniCPM 使用 SGLang；不会自动下载模型。
-统一入口默认选用 `benchmark_v2_20261130_enc_v1`，可通过 `--suite` / `BENCHMARK_SUITE`
-覆盖。各模型启动脚本也接受 `--tasks` 和 `--split`，默认套件统一指向新版百科套件。当前正式榜单覆盖 18 项活跃任务（EN 10 / ZH 8）；`scientific_zh`、`enterprise_zh` 待替换，完整 20 项任务定义仍保留。
+统一入口默认选用 `benchmark_v2_20261203_20tasks_v1`，可通过 `--suite` / `BENCHMARK_SUITE`
+覆盖。各 20 任务模型启动脚本也接受 `--tasks` 和 `--split`。历史 18 任务入口显式保留 `benchmark_v2_20261130_enc_v1`；旧结果不会改标为 20 任务结果。
 本地 preset 的 summary 位于 `<output>/<split>/summary.json`；传入 backend manifest
 直接使用服务时位于 `<output>/summary.json`。Python 接口自动读取对应路径。
 
@@ -199,10 +203,10 @@ Bash 反馈现在明确保留 stdout、stderr、退出码及状态；空输出�
 
 ## Qwen3.8-27B：4×RTX 5090
 
-在仓库根目录、具备已有模型和冻结数据的 GPU 节点执行。下列命令使用已完成正例数量修订的数据套件：
+在仓库根目录、具备已有模型和冻结数据的 GPU 节点执行。下列命令使用完整 20 任务数据套件：
 
 ```bash
-export BENCHMARK_SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1
+export BENCHMARK_SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261203_20tasks_v1
 export DCI_RUNTIME_CONFIG="$PWD/configs/runtime/frozen-debian13.json"
 export DCI_RUNTIME_BUNDLE="$PWD/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar"
 
@@ -231,7 +235,107 @@ bash scripts/launch_benchmark20_qwen38_5090.sh --full \
 
 新目录保存启动记录、后端配置、服务日志及 `test/summary.json`。恢复时校验源码、模型、数据和运行策略身份，跳过已封存完成的样本，保留中断记录。新版不能恢复旧的 64k/96k 预算实验。
 
-## MiniCPM5-2B：SGLang
+<a id="small-model-test18"></a>
+
+## 当前 18 任务：MiniCPM5-2B / Gemma 4 E4B IT，4×RTX 5090
+
+这两个入口固定使用 `benchmark_v2_20261130_enc_v1` 的已发布 18 任务（EN10/ZH8），
+不包含待替换的 `enterprise_zh`、`scientific_zh`。每个模型执行 test 的
+18 任务 × 50 个冻结 query × Lite200/Full1000 = **1,800 条执行**，query 选择 seed=42；
+使用 `dci-document-pool-v3-unbudgeted`、Frozen Debian 13/open Bash 和现有评分规则。
+
+| 模型 / CLI key | 18 任务入口 | 服务 / 解析器 | 默认 thinking |
+| --- | --- | --- | --- |
+| `MiniCPM5-2B` | `scripts/launch_benchmark18_minicpm5_5090.sh` | SGLang / 工具 `minicpm5`、思考解析 `qwen3` | `true`，与官方模型卡示例一致 |
+| `gemma-4-E4B-it` | `scripts/launch_benchmark18_gemma4_e4b_5090.sh` | vLLM / 工具和推理均为 `gemma4` | `true` |
+
+两者均为 BF16、TP=4、65,536 上下文、默认并发4。生成默认值按各自官方模型卡设置：
+
+| 参数 | MiniCPM5-2B | Gemma 4 E4B IT |
+| --- | --- | --- |
+| `temperature` | `1.0` | `1.0` |
+| `top_p` | `0.95` | `0.95` |
+| `top_k` | 官方未指定；沿用 SGLang 默认 | 显式 `64` |
+| `min_p` | 显式 `0.0` | 官方未指定；沿用服务默认 |
+| `enable_thinking` | `true` | `true` |
+| `reasoning_effort` | 模板不支持，不发送 | 模板不支持，不发送 |
+
+推荐采样值见 [MiniCPM 官方模型卡](https://huggingface.co/openbmb/MiniCPM5-2B)
+和 [Gemma 官方 Best Practices](https://huggingface.co/google/gemma-4-E4B-it#best-practices)。
+两个模板均通过 `enable_thinking` 控制思考，不提供 `low/medium/high` 档位；
+固定 18 任务入口会拒绝 `DCI_REASONING_EFFORT`，避免记录一个模板未使用的强度值。
+MiniCPM 官方额外建议仅在出现重复输出时尝试 `repetition_penalty=1.05`；本入口采用基础推荐配置，
+使用默认的中性惩罚值，不在运行中动态切换采样策略。
+官方文档中的短输出示例不作为 benchmark 的输出预算，仍使用 `max_tokens: null`；
+65,536 上下文和现有无累计预算协议保持一致。
+
+生成参数写入各自的 `backend.json`。复用现有 Chat Completions adapter 和真实模型 harness smoke，
+E4B 在 CLI、manifest、结果和续跑检查中使用独立模型身份。
+服务配置依据 [MiniCPM 官方工具调用说明](https://huggingface.co/openbmb/MiniCPM5-2B#tool-calling)
+和 [vLLM Gemma 4 部署说明](https://docs.vllm.ai/projects/recipes/en/latest/Google/Gemma4.html)。
+MiniCPM 的 `qwen3` 思考解析器是 DCI 的格式兼容设置：按同样的 `<think>...</think>` 标签拆分
+`reasoning_content` 和工具/最终正文，保留思考开关与工具轮次历史；OpenBMB 官方部署示例只指定工具解析器。
+
+本地权重均位于 `/mnt/afs2/202611/embedding_models/dci-bench/pretrained_models/` 下，
+目录分别为 `MiniCPM5-2B`、`gemma-4-E4B-it`。默认 serving 环境分别为
+`/mnt/afs/250010100/miniconda/envs/dci-sglang-minicpm5` 和同级 `dci-vllm-minicpm5`（vLLM 0.19.1）；
+benchmark 环境为同级 `dci-bench`。脚本不会下载权重。
+
+在四卡 5090 节点上分别执行；两个入口均占用全部四张卡，服务/bridge 默认端口为 29299/29331：
+
+```bash
+cd /mnt/afs/250010100/zxp/dci-bench
+
+# MiniCPM5-2B：首次启动，目录必须尚不存在。
+DRY_RUN=0 CUDA_VISIBLE_DEVICES=0,1,2,3 CONCURRENCY=4 \
+  bash scripts/launch_benchmark18_minicpm5_5090.sh \
+  --run-dir results/MiniCPM5-2B/test18-official-20261201
+
+# Gemma 4 E4B IT：首次启动，目录必须尚不存在。
+DRY_RUN=0 CUDA_VISIBLE_DEVICES=0,1,2,3 CONCURRENCY=4 \
+  bash scripts/launch_benchmark18_gemma4_e4b_5090.sh \
+  --run-dir results/gemma-4-E4B-it/test18-official-20261201
+```
+
+中断后使用同一入口和原目录，将 `--run-dir` 改为 `--resume-run`：
+
+```bash
+DRY_RUN=0 CUDA_VISIBLE_DEVICES=0,1,2,3 CONCURRENCY=4 \
+  bash scripts/launch_benchmark18_minicpm5_5090.sh \
+  --resume-run results/MiniCPM5-2B/test18-official-20261201
+
+DRY_RUN=0 CUDA_VISIBLE_DEVICES=0,1,2,3 CONCURRENCY=4 \
+  bash scripts/launch_benchmark18_gemma4_e4b_5090.sh \
+  --resume-run results/gemma-4-E4B-it/test18-official-20261201
+```
+
+续跑校验模型、服务版本、任务选择、代码、数据及 Frozen runtime 身份，保留原 `backend.json`、
+`test/launch.json` 和已封存结果；仅执行尚未完成的样本，新诊断写入 `resume-attempts/`。
+本次开启 MiniCPM thinking 并显式固定 E4B 的 top_k，使用上面的新目录；已有不同配置的运行保持原样，
+不会被改写为官方配置。不能用旧预算协议结果续跑本轮，也不能在中途变更上述身份。
+若被平台强杀后原服务仍运行，先清理该轮残留进程；
+入口会检查端口占用。完成后检查 `<run-dir>/test/summary.json` 和 `test/_COMPLETE`，
+计划完成数为 1,800，valid 数需单独查看。
+`complete_scope=false` 表示未覆盖 suite 的全部 20 项定义；这两个入口的目标范围是所记录的 18 项。
+
+默认 `DRY_RUN=1` 只读取冻结数据元信息并打印计划，不要求本节点已准备 Frozen cache，
+也不验证沙箱或模型服务。独立预检可执行
+`bash scripts/launch_benchmark18_minicpm5_5090.sh --preflight-only`，或将文件名替换为 E4B 入口；
+`DRY_RUN=0 ... --serving-smoke-only` 只启动模型并运行合成协议预热。
+正式启动自动依次进行 CPU 数据/Frozen/Inspect 检查、四卡设备检查、模型服务预热和 harness smoke，
+任一步失败不会进入正式评测。固定 18 任务入口不接受 `--tasks`、`--split` 或 `--full`；
+自选任务或 dev/smoke 请使用 `python -m dci_bench --model MiniCPM5-2B` 或
+`--model gemma-4-E4B-it`，并显式指定 `--tasks`、`--split` 和 runtime。
+
+`BENCH_ENV`、`SERVING_ENV` 可覆盖 Python 环境；MiniCPM 的 `MODEL_PATH` 可覆盖权重路径，
+Gemma 入口按所选模型固定上文的权重路径。`BENCHMARK_SUITE`、
+`DCI_RUNTIME_CONFIG`、`DCI_RUNTIME_BUNDLE` 可覆盖 suite/runtime。
+首次启动可用 `DCI_TEMPERATURE`、`DCI_TOP_P`、`DCI_TOP_K`、`DCI_MIN_P`、`DCI_ENABLE_THINKING` 显式覆盖生成默认值；
+覆盖后属于自定义配置，启动日志会打印实际值。续跑逐项核对本次显式参数与原 `backend.json`，
+不一致会拒绝并要求新目录，不会静默保留不同的旧值。MiniCPM 内存比例用 `SGLANG_MEM_FRACTION_STATIC`，
+E4B 用 `VLLM_GPU_MEMORY_UTILIZATION`；同一轮续跑保留首次并发、内存和端口设置。
+
+## MiniCPM5-2B：SGLang（通用 20 任务入口）
 
 `scripts/launch_benchmark20_minicpm5_5090.sh` 继续使用现有 SGLang 服务、BF16、TP=4 和 65,536 上下文。默认运行 400 次 dev，添加 `--full` 运行 2,000 次 test；二者均无累计预算、预算标定或 tokenizer 预检。
 
@@ -255,7 +359,7 @@ bash scripts/launch_benchmark20_minicpm5_5090.sh \
 
 ```bash
 PY=/mnt/afs/250010100/miniconda/envs/dci-bench/bin/python
-SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1
+SUITE=/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261203_20tasks_v1
 
 # 已有服务先验收完整链路。目录必须不存在；Frozen 部署应添加相同 --runtime-config。
 DCI_PROTOCOL_PROFILE=document-pool-v2-lite $PY scripts/check_model_harness.py \

@@ -1,5 +1,9 @@
 {
   "provenance_policy": {
+    "accepted_translated_tasks": [
+      "enterprise_zh",
+      "scientific_zh"
+    ],
     "evidence": [
       "/mnt/afs/250010100/zxp/dci-bench/docs/project-progress-20261028/data_matrix.json",
       "/mnt/afs2/202609/embedding_models/dci-bench/eval_data/retrieval_pools/catalog.json"
@@ -7,7 +11,8 @@
     "missing_source_is_blocked": true,
     "native_preferred": true,
     "parallel_translation_group_is_global": true,
-    "translated_is_supplementary": true,
+    "translated_is_supplementary": false,
+    "translation_acceptance_evidence": "/mnt/afs/250010100/zxp/dci-bench/results/implementation/20261203-benchmark20-v1/integration-complete.json",
     "unknown_requires_explicit_override_with_evidence": true
   },
   "query_eligibility": {
@@ -140,21 +145,14 @@
       "status": "eligible"
     },
     "enterprise_zh": {
-      "blocked_reason": "missing_native_source",
       "candidates": [
         {
-          "evidence": "/mnt/afs/250010100/zxp/dci-bench-zh-data/20261102_v4/run/gapfill_cfqa_enterprise_zh/catalog-row.json",
-          "provenance": "native",
-          "role": "preferred_native",
-          "source_family": "CFQA",
-          "source_id": "gapfill_cfqa_enterprise_zh"
-        },
-        {
-          "evidence": "data_matrix.current.domains has no enterprise/zh three-tier source",
-          "provenance": "missing",
-          "role": "formal_gap",
-          "source_family": "enterprise_missing",
-          "source_id": "enterprise_zh_missing"
+          "evidence": "/mnt/afs/250010100/zxp/dci-bench/results/analysis/enterprise-zh-full-alert-review-20261203/review_report.json",
+          "provenance": "translated",
+          "role": "explicitly_accepted_translation",
+          "source_family": "WixQA",
+          "source_id": "wixqa_expertwritten_hymt3_zh_revised_v2",
+          "translation_revision": "enterprise-zh-hymt3-alert-review-v2-20261203"
         }
       ],
       "status": "eligible"
@@ -298,11 +296,10 @@
     "scientific_zh": {
       "candidates": [
         {
-          "evidence": "data_matrix.sources[r4_rawqa_csl_zh]",
-          "provenance": "native",
-          "role": "preferred_native",
-          "source_family": "CSL",
-          "source_id": "r4_rawqa_csl_zh"
+          "evidence": "/mnt/afs2/202611/embedding_models/dci-bench/raw_data/neuclirtech_zh_20261119/tech/README.md and pinned zho.tsv; see pilot data audit",
+          "provenance": "translated",
+          "source_family": "neuclir/tech",
+          "source_id": "neuclirtech_zho_translated_cap5_gain3_kalm_pilot_v1"
         }
       ],
       "status": "eligible"

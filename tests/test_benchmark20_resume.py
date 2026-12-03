@@ -17,7 +17,8 @@ class Benchmark20ResumeTests(unittest.TestCase):
 
     def test_original_launch_and_backend_are_preserved_and_drift_rejected(self):
         for model_key, split in [('Qwen3.8-27B', 'test'), ('Qwen3.6-35B-A3B', 'test'), ('MiniCPM5-2B', 'dev'),
-                                 ('gemma-4-31B-it', 'test')]:
+                                 ('MiniCPM5-2B', 'test'),
+                                 ('gemma-4-31B-it', 'test'), ('gemma-4-E4B-it', 'test')]:
             with self.subTest(model=model_key, split=split):
                 self.check_resume_identity(model_key, split)
 
@@ -39,13 +40,16 @@ class Benchmark20ResumeTests(unittest.TestCase):
                 'reasoning_parser': 'qwen3', 'language_model_only': True,
                 'max_num_seqs': 16, 'gpu_memory_utilization': .8,
                 'base_url': 'http://127.0.0.1:29099/v1', 'version': '0.17.0',
+                'generation_config': {'temperature': 1.0, 'top_p': .95, 'top_k': 64, 'min_p': 0.0,
+                                      'enable_thinking': True, 'parallel_tool_calls': False,
+                                      'presence_penalty': 0.0, 'reasoning_effort': 'high'},
             }
             if model_key == 'MiniCPM5-2B':
                 backend.update(kind='sglang', tool_call_parser='minicpm5', sampling_backend='pytorch',
                                max_running_requests=16, mem_fraction_static=.8)
                 for key in ('reasoning_parser', 'language_model_only', 'max_num_seqs', 'gpu_memory_utilization'):
                     backend.pop(key)
-            elif model_key == 'gemma-4-31B-it':
+            elif model_key in ('gemma-4-31B-it', 'gemma-4-E4B-it'):
                 backend.update(tool_call_parser='gemma4', reasoning_parser='gemma4')
             else:
                 backend.update(enable_prefix_caching=True, mamba_cache_mode='align')
@@ -67,7 +71,10 @@ class Benchmark20ResumeTests(unittest.TestCase):
             args = ['--run', directory, '--suite', directory, '--concurrency', '16',
                     '--model-key', model_key, '--split', split, *(task_args or [])]
             with patch.dict(os.environ, MODEL_PATH=directory, VLLM_PORT='29099', VLLM_GPU_MEMORY_UTILIZATION='.8',
-                            SGLANG_PORT='29099', SGLANG_MEM_FRACTION_STATIC='.8'), \
+                            SGLANG_PORT='29099', SGLANG_MEM_FRACTION_STATIC='.8', REASONING_PARSER='',
+                            DCI_TEMPERATURE='1.0', DCI_TOP_P='.95', DCI_TOP_K='64', DCI_MIN_P='0.0',
+                            DCI_ENABLE_THINKING='true', DCI_PARALLEL_TOOL_CALLS='false',
+                            DCI_PRESENCE_PENALTY='0.0', DCI_REASONING_EFFORT='high'), \
                  patch.object(checker, 'load_backend_manifest', return_value={'backend': backend, 'model': model}), \
                  patch.object(checker.runner, 'verify_runtime_config', return_value='verified-runtime'), \
                  patch.object(checker.runner, 'build_plan', side_effect=lambda *a, **kw: dict(base_plan)) as build:
@@ -83,13 +90,29 @@ class Benchmark20ResumeTests(unittest.TestCase):
                     with self.subTest(field=field), patch.dict(base_plan, {field: 'changed'}):
                         with self.assertRaisesRegex(ValueError, 'fingerprint/configuration differs'):
                             checker.main(args)
-                concurrency_field = 'max_running_requests' if split == 'dev' else 'max_num_seqs'
+                concurrency_field = 'max_running_requests' if model_key == 'MiniCPM5-2B' else 'max_num_seqs'
                 with patch.dict(backend, {concurrency_field: 8}):
                     with self.assertRaisesRegex(ValueError, concurrency_field):
                         checker.main(args)
                 with self.assertRaisesRegex(ValueError, 'version'):
                     checker.main([*args, '--serving-version', 'different'])
                 self.assertEqual(checker.main([*args, '--serving-version', '0.17.0']), 0)
+                for field, value in (('temperature', .7), ('top_p', .8), ('top_k', 20),
+                                     ('min_p', .1),
+                                     ('enable_thinking', False), ('parallel_tool_calls', True),
+                                     ('presence_penalty', 1.0), ('reasoning_effort', 'low')):
+                    with self.subTest(generation=field), patch.dict(backend['generation_config'], {field: value}):
+                        with self.assertRaisesRegex(ValueError, 'resume generation configuration differs: ' + field):
+                            checker.main(args)
+                with patch.dict(backend['generation_config'], clear=True):
+                    with self.assertRaisesRegex(ValueError, 'resume generation configuration differs'):
+                        checker.main(args)
+                if model_key == 'MiniCPM5-2B':
+                    with patch.dict(os.environ, REASONING_PARSER='qwen3'):
+                        with self.assertRaisesRegex(ValueError, 'reasoning_parser'):
+                            checker.main(args)
+                        with patch.dict(backend, reasoning_parser='qwen3'):
+                            self.assertEqual(checker.main(args), 0)
                 if model_key in ('Qwen3.8-27B', 'Qwen3.6-35B-A3B'):
                     for field, value in [('enable_prefix_caching', False), ('mamba_cache_mode', 'none'),
                                          ('enable_prefix_caching', None), ('mamba_cache_mode', None)]:

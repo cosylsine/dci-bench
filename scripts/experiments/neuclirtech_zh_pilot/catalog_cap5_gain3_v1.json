@@ -1,0 +1,20 @@
+{
+  "sources": [
+    {
+      "documents": 395927,
+      "pools": [
+        {
+          "capacity": 1000,
+          "path": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/neuclirtech_zh_pilot_20261201/cap5_gain3_v1/source_inputs/full"
+        },
+        {
+          "capacity": 200,
+          "path": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/neuclirtech_zh_pilot_20261201/cap5_gain3_v1/source_inputs/lite"
+        }
+      ],
+      "queries": 110,
+      "source": "neuclirtech_zho_translated_cap5_gain3_kalm_pilot_v1",
+      "task": "scientific_zh"
+    }
+  ]
+}

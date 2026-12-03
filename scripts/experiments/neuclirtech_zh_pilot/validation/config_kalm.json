@@ -1,0 +1,270 @@
+{
+  "pilot": {
+    "formal_replacement": false,
+    "negative_source": "KaLM-embedding-multilingual-mini-instruct-v2_5 full CSL corpus",
+    "positives": "all score > 0, original graded gains, whole-query exclusion only if >200",
+    "query_rule": "verbatim published combined title + description; no narrative",
+    "source": "neuclir/tech zho.tsv"
+  },
+  "provenance": "translated",
+  "provenance_policy": {
+    "evidence": [
+      "/mnt/afs/250010100/zxp/dci-bench/docs/project-progress-20261028/data_matrix.json",
+      "/mnt/afs2/202609/embedding_models/dci-bench/eval_data/retrieval_pools/catalog.json"
+    ],
+    "missing_source_is_blocked": true,
+    "native_preferred": true,
+    "parallel_translation_group_is_global": true,
+    "translated_is_supplementary": true,
+    "unknown_requires_explicit_override_with_evidence": true
+  },
+  "sampling": {
+    "algorithm_version": "random-without-replacement-v1",
+    "group_assignment_version": "greedy-v1-with-task-local-exact-fallback-v2",
+    "input_order": "stable_sorted_by_query_id",
+    "seed": 42,
+    "selection_policy": "global_equivalence_group_constrained",
+    "sizes": {
+      "dev": 10,
+      "smoke": 1,
+      "test": 50
+    },
+    "smoke_is_subset_of": "dev",
+    "strategy": "random_without_replacement"
+  },
+  "schema_version": "dci-benchmark-v2-20261029",
+  "scope": {
+    "domains": [
+      "encyclopedia",
+      "general_qa",
+      "scientific",
+      "medical",
+      "finance",
+      "legal",
+      "enterprise",
+      "web",
+      "software",
+      "argumentation"
+    ],
+    "languages": [
+      "en",
+      "zh"
+    ],
+    "task_count": 20
+  },
+  "sources": {
+    "argumentation_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_argumentation_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "argumentation_zh": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_argumentation_zh"
+        }
+      ],
+      "status": "blocked"
+    },
+    "encyclopedia_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_encyclopedia_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "encyclopedia_zh": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_encyclopedia_zh"
+        }
+      ],
+      "status": "blocked"
+    },
+    "enterprise_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_enterprise_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "enterprise_zh": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_enterprise_zh"
+        }
+      ],
+      "status": "blocked"
+    },
+    "finance_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_finance_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "finance_zh": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_finance_zh"
+        }
+      ],
+      "status": "blocked"
+    },
+    "general_qa_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_general_qa_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "general_qa_zh": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_general_qa_zh"
+        }
+      ],
+      "status": "blocked"
+    },
+    "legal_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_legal_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "legal_zh": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_legal_zh"
+        }
+      ],
+      "status": "blocked"
+    },
+    "medical_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_medical_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "medical_zh": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_medical_zh"
+        }
+      ],
+      "status": "blocked"
+    },
+    "scientific_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_scientific_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "scientific_zh": {
+      "candidates": [
+        {
+          "evidence": "/mnt/afs/250010100/zxp/dci-bench/results/neuclirtech_zh_pilot_20261201/synthetic-check/raw/tech/README.md and pinned zho.tsv; see pilot data audit",
+          "provenance": "translated",
+          "source_family": "neuclir/tech",
+          "source_id": "neuclirtech_zho_translated_allpositives_kalm_pilot"
+        }
+      ],
+      "status": "eligible"
+    },
+    "software_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_software_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "software_zh": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_software_zh"
+        }
+      ],
+      "status": "blocked"
+    },
+    "web_en": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_web_en"
+        }
+      ],
+      "status": "blocked"
+    },
+    "web_zh": {
+      "blocked_reason": "out_of_scope_isolated_pilot",
+      "candidates": [
+        {
+          "provenance": "missing",
+          "source_id": "pilot_blocked_web_zh"
+        }
+      ],
+      "status": "blocked"
+    }
+  },
+  "tiers": {
+    "full": {
+      "capacity": 1000,
+      "profile": "document-pool-v2-full"
+    },
+    "lite": {
+      "capacity": 200,
+      "nested_in": "full",
+      "profile": "document-pool-v2-lite"
+    },
+    "positive_overflow_policy": "exclude_query_and_count"
+  }
+}

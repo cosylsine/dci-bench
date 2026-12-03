@@ -81,6 +81,7 @@ class BackendManifestTest(unittest.TestCase):
                 dtype="bfloat16",
                 max_running_requests=4,
                 mem_fraction_static=0.80,
+                reasoning_parser="qwen3",
             )
             output = root / "backend.json"
             write_json_atomic(output, payload)
@@ -90,6 +91,7 @@ class BackendManifestTest(unittest.TestCase):
             self.assertEqual(loaded["backend"]["base_url"], "http://127.0.0.1:30000/v1")
             self.assertEqual(loaded['backend']['max_running_requests'], 4)
             self.assertEqual(loaded['backend']['mem_fraction_static'], 0.80)
+            self.assertEqual(loaded['backend']['reasoning_parser'], 'qwen3')
 
     def test_url_rejects_credentials_and_query(self):
         with self.assertRaises(ValueError):
@@ -325,6 +327,7 @@ class BackendManifestTest(unittest.TestCase):
                     "--temperature", "1.0",
                     "--top-p", "0.95",
                     "--top-k", "20",
+                    "--min-p", "0.0",
                     "--presence-penalty", "0.0",
                     "--enable-thinking",
                     "--reasoning-effort", "high",
@@ -338,6 +341,7 @@ class BackendManifestTest(unittest.TestCase):
             self.assertEqual(gen["temperature"], 1.0)
             self.assertEqual(gen["top_p"], 0.95)
             self.assertEqual(gen["top_k"], 20)
+            self.assertEqual(gen["min_p"], 0.0)
             self.assertTrue(gen["enable_thinking"])
             self.assertEqual(gen["reasoning_effort"], "high")
             self.assertTrue(gen["parallel_tool_calls"])

@@ -18,7 +18,8 @@ class Benchmark20LauncherTests(unittest.TestCase):
                prepare_fail=False, ensure_fail=False, dry_run=False, warm=False, preflight_concurrency="4",
                full=False, concurrency="4", selected_budget=64000, inspect_timeout="600", fixed_budget=None,
                resume=False, named_run=False, minicpm=False, gemma=False, qwen36=False, split=None,
-               task_args=None, vllm_version="0.19.1", extra_env=None):
+               task_args=None, vllm_version="0.19.1", extra_env=None, gemma_e4b=False, benchmark18=False):
+        gemma = gemma or gemma_e4b
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             scripts = root / "scripts"
@@ -42,11 +43,25 @@ class Benchmark20LauncherTests(unittest.TestCase):
             text = text.replace("MODEL_PATH=/mnt/afs2/202610/Qwen3.8-27B", f"MODEL_PATH={model}")
             text = text.replace("MODEL_PATH=/mnt/afs2/202611/embedding_models/dci-bench/pretrained_models/Qwen3.6-35B-A3B", f"MODEL_PATH={model}")
             text = text.replace("MODEL_PATH=/mnt/afs/share/gemma-4-31B-it", f"MODEL_PATH={model}")
+            text = text.replace("MODEL_PATH=/mnt/afs2/202611/embedding_models/dci-bench/pretrained_models/gemma-4-E4B-it",
+                                f"MODEL_PATH={model}")
             launcher = scripts / "launch_benchmark20_qwen38_5090.sh"
             launcher.write_text(text)
             if qwen36:
                 launcher = scripts / "launch_benchmark20_qwen36_5090.sh"
                 shutil.copyfile(ROOT / "scripts" / launcher.name, launcher)
+            if gemma or benchmark18:
+                launcher = scripts / launcher_name
+                launcher.write_text(text)
+            if gemma_e4b:
+                launcher = scripts / 'launch_benchmark20_gemma4_e4b_5090.sh'
+                shutil.copyfile(ROOT / 'scripts' / launcher.name, launcher)
+            if benchmark18:
+                shutil.copyfile(ROOT / 'scripts/launch_benchmark18_5090.sh',
+                                scripts / 'launch_benchmark18_5090.sh')
+                launcher = scripts / ('launch_benchmark18_minicpm5_5090.sh' if minicpm else
+                                      'launch_benchmark18_gemma4_e4b_5090.sh')
+                shutil.copyfile(ROOT / 'scripts' / launcher.name, launcher)
             shutil.copyfile(ROOT / "scripts/serve_vllm_qwen38.sh", scripts / "serve_vllm_qwen38.sh")
             shutil.copyfile(
                 ROOT / "scripts/node_bridge_fetch_timeout.mjs",
@@ -58,8 +73,10 @@ set -euo pipefail
 [[ "$REUSE_BACKEND_MANIFEST" == 1 && -f "$BACKEND_MANIFEST_PATH" ]]
 [[ "$DCI_PROTOCOL_PROFILE" == document-pool-v2-lite && "$SAMPLING_BACKEND" == pytorch ]]
 read -r -a extra <<< "$SGLANG_EXTRA_ARGS"
+reasoning=()
+if [[ -n "${REASONING_PARSER:-}" ]]; then reasoning=(--reasoning-parser "$REASONING_PARSER"); fi
 exec python -m sglang.launch_server --model-path "$MODEL_PATH" --tp-size "$TP_SIZE" \\
-  --context-length "$CONTEXT_LENGTH" --dtype "$DTYPE" --tool-call-parser "$TOOL_CALL_PARSER" "${extra[@]}"
+  --context-length "$CONTEXT_LENGTH" --dtype "$DTYPE" --tool-call-parser "$TOOL_CALL_PARSER" "${reasoning[@]}" "${extra[@]}"
 ''')
             (scripts / "ensure_pool_smoke_tools.sh").write_text(
                 '#!/bin/sh\nexit "${TEST_DEP_FAIL:-0}"\n')
@@ -140,12 +157,15 @@ pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({'data':[{'
                    "INSPECT_PREFLIGHT_TIMEOUT_SECONDS": inspect_timeout,
                    "CONCURRENCY": concurrency, "TEST_SELECTED_BUDGET": json.dumps(selected_budget),
                    "TEST_VLLM_VERSION": vllm_version,
-                   "TEST_MODEL": ('Qwen3.6-35B-A3B' if qwen36 else 'gemma-4-31B-it' if gemma else
+                   "TEST_MODEL": ('Qwen3.6-35B-A3B' if qwen36 else 'gemma-4-E4B-it' if gemma_e4b else
+                                  'gemma-4-31B-it' if gemma else
                                   'MiniCPM5-2B' if minicpm else 'Qwen3.8-27B')}
             if extra_env:
                 env.update(extra_env)
             env.pop('DCI_RUNTIME_CONFIG', None)
             env.pop('DCI_RUNTIME_BUNDLE', None)
+            if gemma:
+                env.update(BENCH_ENV=str(root/'env'), SERVING_ENV=str(root/'env'), MODEL_PATH=str(model))
             if minicpm:
                 suite = root / 'suite'
                 suite.mkdir()
@@ -156,7 +176,7 @@ pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({'data':[{'
                 }}))
                 env.update(BENCH_ENV=str(root/'env'), SERVING_ENV=str(root/'env'),
                            MODEL_PATH=str(model), BENCHMARK_SUITE=str(suite))
-            if frozen or minicpm:
+            if frozen or minicpm or benchmark18:
                 config = root/'runtime.json'
                 config.write_text('{}')
                 env['DCI_RUNTIME_CONFIG'] = str(config)
@@ -220,6 +240,86 @@ pathlib.Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps({'data':[{'
                 result, rows = self.launch(minicpm=True, fail_stage=stage)
                 self.assertEqual(result.returncode, 23)
                 self.assertNotIn('execute', [r['stage'] for r in rows])
+
+    def test_published18_launch_and_resume_keep_scope_and_model_identity(self):
+        from scripts.analyze_test18_round3 import TASKS_18
+
+        for minicpm in (True, False):
+            for resume in (False, True):
+                with self.subTest(minicpm=minicpm, resume=resume):
+                    model = 'MiniCPM5-2B' if minicpm else 'gemma-4-E4B-it'
+                    result, rows = self.launch(
+                        minicpm=minicpm, gemma_e4b=not minicpm, benchmark18=True,
+                        fail_stage='kill-execute' if resume else '',
+                        resume=resume, named_run=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn('frozen_prepare', [row['stage'] for row in rows])
+                    for row in rows:
+                        if row['stage'] not in ('data', 'execute', 'check_benchmark20_resume.py'):
+                            continue
+                        args = row['args']
+                        self.assertEqual(args[args.index('--split') + 1], 'test')
+                        task_start = args.index('--tasks') + 1
+                        self.assertEqual(args[task_start:task_start + len(TASKS_18)], TASKS_18)
+                        model_flag = '--model-key' if row['stage'] == 'check_benchmark20_resume.py' else '--model'
+                        self.assertEqual(args[args.index(model_flag) + 1], model)
+                    serve = next(row['args'] for row in rows if row['stage'] == 'serve')
+                    tp_flag = '--tp-size' if minicpm else '--tensor-parallel-size'
+                    self.assertEqual(serve[serve.index(tp_flag) + 1], '4')
+                    execute = next(row for row in rows if row['stage'] == 'execute')
+                    self.assertIn('node_bridge_fetch_timeout.mjs', execute['node_options'])
+                    if resume:
+                        self.assertNotIn('manifest', [row['stage'] for row in rows])
+                        self.assertIn('--resume', execute['args'])
+                    else:
+                        manifest = next(row['args'] for row in rows if row['stage'] == 'manifest')
+                        self.assertEqual(manifest[manifest.index('--model-key') + 1], model)
+                        self.assertEqual(manifest[manifest.index('--temperature') + 1], '1.0')
+                        self.assertEqual(manifest[manifest.index('--top-p') + 1], '0.95')
+                        self.assertIn('--enable-thinking', manifest)
+                        self.assertNotIn('--reasoning-effort', manifest)
+                        if minicpm:
+                            self.assertEqual(manifest[manifest.index('--min-p') + 1], '0.0')
+                            self.assertNotIn('--top-k', manifest)
+                            self.assertEqual(manifest[manifest.index('--reasoning-parser') + 1], 'qwen3')
+                            self.assertEqual(serve[serve.index('--reasoning-parser') + 1], 'qwen3')
+                        else:
+                            self.assertEqual(manifest[manifest.index('--top-k') + 1], '64')
+                            self.assertEqual(serve[serve.index('--served-model-name') + 1], model)
+                            self.assertEqual(serve[serve.index('--reasoning-parser') + 1], 'gemma4')
+
+    def test_published18_entry_rejects_scope_changes_before_starting_processes(self):
+        for minicpm in (True, False):
+            for task_args in (['--tasks', 'scientific_zh'], ['--split', 'dev']):
+                with self.subTest(minicpm=minicpm, args=task_args):
+                    result, rows = self.launch(
+                        minicpm=minicpm, gemma_e4b=not minicpm, benchmark18=True,
+                        task_args=task_args,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertEqual(rows, [])
+
+    def test_published18_dry_plan_does_not_require_a_prepared_runtime(self):
+        for minicpm in (True, False):
+            with self.subTest(minicpm=minicpm):
+                result, rows = self.launch(
+                    minicpm=minicpm, gemma_e4b=not minicpm, benchmark18=True, dry_run=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual([row['stage'] for row in rows], ['data'])
+                self.assertNotIn('--runtime-config', rows[0]['args'])
+
+    def test_published18_rejects_unsupported_reasoning_effort(self):
+        for minicpm in (True, False):
+            with self.subTest(minicpm=minicpm):
+                result, rows = self.launch(
+                    minicpm=minicpm, gemma_e4b=not minicpm, benchmark18=True,
+                    extra_env={'DCI_REASONING_EFFORT': 'high'},
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn('do not support DCI_REASONING_EFFORT', result.stderr)
+                self.assertEqual(rows, [])
 
     def test_minicpm_plan_and_cpu_preflight_do_not_start_serving(self):
         result, rows = self.launch(minicpm=True, dry_run=True)

@@ -58,17 +58,35 @@ class UnbudgetedGenerationTest(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            kwargs = OpenAIChatAdapter().generation_kwargs(
-                {'temperature': 0, 'max_tokens': None, 'seed': 0}, {})
+            adapter = OpenAIChatAdapter()
+            profiles = [
+                {'temperature': 0, 'max_tokens': None, 'seed': 0, 'enable_thinking': False},
+                {'temperature': 1.0, 'top_p': .95, 'min_p': 0.0, 'max_tokens': None,
+                 'seed': 0, 'enable_thinking': True},
+                {'temperature': 1.0, 'top_p': .95, 'top_k': 64, 'max_tokens': None,
+                 'seed': 0, 'enable_thinking': True},
+            ]
             with patch.dict(os.environ, {'NO_PROXY': 'localhost,127.0.0.1', 'no_proxy': 'localhost,127.0.0.1'}):
                 model = get_model('openai-api/local/synthetic',
                                   base_url=f'http://127.0.0.1:{server.server_port}/v1',
                                   api_key='synthetic', responses_api=False, max_retries=0)
-                result = asyncio.run(model.generate('Synthetic protocol probe', config=GenerateConfig(**kwargs)))
-            self.assertEqual(len(requests), 1)
-            self.assertNotIn('max_tokens', requests[0])
-            self.assertNotIn('max_completion_tokens', requests[0])
-            self.assertEqual(result.usage.output_tokens, 2048)
+                for generation in profiles:
+                    with self.subTest(generation=generation):
+                        thinking = adapter.thinking_body({'kind': 'vllm'}, generation)
+                        kwargs = adapter.generation_kwargs(generation, thinking)
+                        result = asyncio.run(model.generate('Synthetic protocol probe', config=GenerateConfig(**kwargs)))
+                        request = requests[-1]
+                        self.assertNotIn('max_tokens', request)
+                        self.assertNotIn('max_completion_tokens', request)
+                        self.assertEqual(request['temperature'], generation['temperature'])
+                        self.assertEqual(request.get('top_p'), generation.get('top_p'))
+                        self.assertEqual(request.get('top_k'), generation.get('top_k'))
+                        self.assertEqual(request.get('min_p'), generation.get('min_p'))
+                        self.assertEqual(request['chat_template_kwargs'],
+                                         {'enable_thinking': generation['enable_thinking']})
+                        self.assertNotIn('reasoning_effort', request)
+                        self.assertEqual(result.usage.output_tokens, 2048)
+            self.assertEqual(len(requests), len(profiles))
         finally:
             server.shutdown()
             server.server_close()

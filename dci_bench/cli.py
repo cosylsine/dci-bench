@@ -17,8 +17,9 @@ MODEL_LAUNCHERS = {
     'Qwen3.8-27B': 'launch_benchmark20_qwen38_5090.sh',
     'MiniCPM5-2B': 'launch_benchmark20_minicpm5_5090.sh',
     'gemma-4-31B-it': 'launch_benchmark20_gemma4_5090.sh',
+    'gemma-4-E4B-it': 'launch_benchmark20_gemma4_e4b_5090.sh',
 }
-DEFAULT_SUITE = '/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1'
+DEFAULT_SUITE = '/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261203_20tasks_v1'
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -3,6 +3,7 @@ from contextlib import redirect_stdout, redirect_stderr
 from copy import deepcopy
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -31,7 +32,8 @@ class EvaluationInterfaceTests(unittest.TestCase):
         spawn.assert_not_called()
         listing = json.loads(output.getvalue())
         self.assertEqual(listing['tasks'], sorted(TASK_IDS))
-        self.assertEqual(listing['models'], ['MiniCPM5-2B', 'Qwen3.6-35B-A3B', 'Qwen3.8-27B', 'gemma-4-31B-it'])
+        self.assertEqual(listing['models'], ['MiniCPM5-2B', 'Qwen3.6-35B-A3B', 'Qwen3.8-27B',
+                                           'gemma-4-31B-it', 'gemma-4-E4B-it'])
 
     def test_default_is_a_metadata_plan_even_if_dry_run_environment_is_disabled(self):
         with patch.dict('os.environ', {'DRY_RUN': '0'}, clear=True), \
@@ -44,8 +46,41 @@ class EvaluationInterfaceTests(unittest.TestCase):
         self.assertEqual(command[command.index('--split') + 1], 'test')
         self.assertEqual(command[command.index('--model') + 1], 'Qwen3.8-27B')
         self.assertEqual(command[command.index('--suite') + 1],
-                         '/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1')
+                        '/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261203_20tasks_v1')
         self.assertEqual(command[command.index('--tasks') + 1:], ['scientific_zh', 'enterprise_zh'])
+
+    def test_published18_wrapper_preserves_legacy_suite_and_honors_override(self):
+        legacy_suite = '/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1'
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            scripts = root / 'scripts'
+            scripts.mkdir()
+            wrapper = scripts / 'launch_benchmark18_5090.sh'
+            wrapper.write_text((Path(__file__).resolve().parents[1] / 'scripts' /
+                                'launch_benchmark18_5090.sh').read_text())
+            wrapper.chmod(0o755)
+            for model, delegated in (
+                    ('MiniCPM5-2B', 'launch_benchmark20_minicpm5_5090.sh'),
+                    ('neural-baselines', 'launch_benchmark18_baselines_5090.sh')):
+                delegated_script = scripts / delegated
+                delegated_script.write_text(
+                    '#!/usr/bin/env bash\n'
+                    'set -euo pipefail\n'
+                    'printf \'%s\\n\' "$BENCHMARK_SUITE" > "$TRACE"\n')
+                delegated_script.chmod(0o755)
+                trace = root / f'{model}.suite'
+                for override in (None, str(root / 'override-suite')):
+                    environment = os.environ.copy()
+                    environment.pop('BENCHMARK_SUITE', None)
+                    environment['TRACE'] = str(trace)
+                    if override is not None:
+                        environment['BENCHMARK_SUITE'] = override
+                    result = subprocess.run(
+                        ['bash', str(wrapper), model],
+                        env=environment, capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(trace.read_text().strip(), legacy_suite if override is None else override)
 
     def test_local_presets_select_their_established_serving_launchers(self):
         for model, name in cli.MODEL_LAUNCHERS.items():

@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from progress_neural_baselines import EMBEDDING, RERANKER, NEW_PAIRS, add_neural_baselines
+
 ROOT = Path(__file__).resolve().parents[1]
 COMPARISON_PATH = ROOT / "results/analysis/test18-round3-20261130/comparison.json"
 OUTPUT_HTML = ROOT / "docs/project-progress-20261130/index.html"
@@ -31,8 +33,8 @@ TASK_META = [
     ("software", "软件技术", "zh", "software_zh", "gapfill_t2ranking_software_zh", "T2Ranking Software · 中文软件问答", "1–6", True, "已完成 18 项正式评测"),
     ("web", "网页检索", "en", "web_en", "gapfill_browsecomp_plus_en", "BrowseComp-Plus · 多跳复杂网页", "2–10", True, "已完成 18 项正式评测"),
     ("web", "网页检索", "zh", "web_zh", "gapfill_mteb_duretrieval", "DuRetrieval · 中文网页搜索", "1–10", True, "已完成 18 项正式评测"),
-    ("encyclopedia", "百科", "en", "encyclopedia_en", "encyclopedia_musique_ans_dev", "MuSiQue · 英文百科 2/3/4-hop 检索", "2–4", True, "新百科已合入；四系统正式 Test 50 × Lite/Full 完成"),
-    ("encyclopedia", "百科", "zh", "encyclopedia_zh", "encyclopedia_miracl_zh_dev", "MIRACL-zh · 中文维基百科检索", "1–7", True, "新百科已合入；四系统正式 Test 50 × Lite/Full 完成"),
+    ("encyclopedia", "百科", "en", "encyclopedia_en", "encyclopedia_musique_ans_dev", "MuSiQue · 英文百科 2/3/4-hop 检索", "2–4", True, "新百科已合入；六系统正式 Test 50 × Lite/Full 完成"),
+    ("encyclopedia", "百科", "zh", "encyclopedia_zh", "encyclopedia_miracl_zh_dev", "MIRACL-zh · 中文维基百科检索", "1–7", True, "新百科已合入；六系统正式 Test 50 × Lite/Full 完成"),
 ]
 
 SYSTEM_COLORS = {
@@ -40,18 +42,152 @@ SYSTEM_COLORS = {
     "Gemma-4-31B-it": "#b0631a",
     "Qwen3.6-35B-A3B": "#3d5aa8",
     "BM25": "#8a929b",
+    EMBEDDING: "#70608f",
+    RERANKER: "#32798a",
 }
 
 SYSTEM_DISPLAY = [
     ("Qwen3.8-27B", "Qwen3.8-27B", "Dense · 27B · Think(med)"),
     ("Gemma-4-31B-it", "Gemma-4-31B-it", "Dense · 31B · Think"),
     ("Qwen3.6-35B-A3B", "Qwen3.6-35B-A3B", "MoE · 35B-A3B · Think"),
+    (EMBEDDING, EMBEDDING, "Embedding · 8B · Cosine · Top 10"),
+    (RERANKER, RERANKER, "Reranker · 独立全池评分 · Top 10"),
     ("BM25", "BM25", "Lexical · CPU k1=1.2 b=0.75"),
 ]
 
 
 def pct(v: float, digits: int = 2) -> str:
     return f"{v * 100:.{digits}f}%"
+
+
+def update_neural_sections(page: str, data: dict[str, Any]) -> str:
+    """Extend the existing report without changing its stylesheet or SVG shell."""
+    replacements = [
+        ("项目进展报告 · 2026-11-30", "项目进展报告 · 2026-12-02"),
+        ("三模型 18 任务完整评测", "六系统 18 任务完整评测"),
+        ("与同题同池 <strong>BM25 基线</strong>",
+         f'与同题同池 <strong>BM25</strong>、<strong>{EMBEDDING}</strong>、<strong>{RERANKER}</strong> 基线'),
+        ("4 × 1,800 = 7,200 次评测", "6 × 1,800 = 10,800 次评测"),
+        ("三款本地 4×RTX 5090 推理模型与 8 核 CPU BM25 基线",
+         "三款本地 LLM、8 核 CPU BM25，以及在 4×RTX 5090 上运行的 embedding / reranker 基线"),
+        ("完成全量配对计分与 2,000 次聚类 Bootstrap 检验", "完成全量计分及主要系统对的 2,000 次聚类 Bootstrap 检验"),
+        ("4.1 配对聚类 Bootstrap 显著性对比", "4.1 主要系统对的配对聚类 Bootstrap 显著性对比"),
+        ("三款模型与 BM25 基线 · 18 任务 Test 集", "三款 LLM 与三条检索基线 · 18 任务 Test 集"),
+        ("下表汇总 4 个系统", "下表汇总 6 个系统"),
+        ("${tasks.length} / 18 任务 × 4 系统", "${tasks.length} / 18 任务 × ${DATA.systems.length} 系统"),
+        ("18 任务 × 4 系统", "18 任务 × 6 系统"),
+        ('<th rowspan="4" class="task-cell">', '<th rowspan="${DATA.systems.length}" class="task-cell">'),
+        ("全部 7,200 条评测记录与模型轨迹、哈希清单与运行配置均不可变归档于仓库本地结果目录。",
+         "10,800 条评测记录已归档；LLM 系统另存轨迹，各系统保留哈希清单与运行配置。"),
+        ("离线自包含版 · 2026-11-30", "离线自包含版 · 2026-12-02"),
+        ("与提交校准。</p>", "与提交校准；embedding、reranker 与 BM25 均固定返回 10 篇。</p>"),
+        ("补充前沿旗舰闭源 API 与更大尺寸开源推理模型，形成完整梯队榜。",
+         "已补充 Qwen3-Embedding-8B 与 KaLM 独立全池评分基线；后续继续补充前沿旗舰闭源 API 与更大尺寸开源推理模型。"),
+    ]
+    for before, after in replacements:
+        page = page.replace(before, after)
+
+    baseline_note = (
+        '<p class="muted">新增基线（2026-12-02 更新）：Qwen3-Embedding-8B 编码 query，'
+        '按归一化向量 cosine 在该 query 的完整候选池内检索；KaLM-Reranker-V1-Large-R2 '
+        '独立对全部 200 / 1,000 篇候选打分，不依赖 embedding 第一阶段召回。'
+        '两者均按任务与档位预编码 50 道题的候选池并集，逐 query 返回 top 10，任务结束释放临时索引；'
+        '各 1,800 / 1,800 条结果有效，选题、题组与冻结 qrels 均已核对。它们直接编码与评分，不使用 LLM Agent 的工具交互沙箱。</p>'
+    )
+    page = page.replace('  <div class="toolbar" aria-label="总榜分档切换">',
+                        baseline_note + '\n  <div class="toolbar" aria-label="总榜分档切换">')
+    page = page.replace('<code>results/analysis/test18-round3-20261130/comparison.json</code></div>',
+                        '<code>results/analysis/test18-round3-20261130/comparison.json</code>、'
+                        '<code>results/neural-baselines/test18-20261201-v1/</code></div>')
+    embedding_seconds = data["efficiency"][EMBEDDING]["elapsed_seconds_total"]
+    reranker_seconds = data["efficiency"][RERANKER]["elapsed_seconds_total"]
+    embedding_evidence = data["neural_baselines"][EMBEDDING]
+    reranker_evidence = data["neural_baselines"][RERANKER]
+    embedding_config = embedding_evidence["model_config"]
+    reranker_config = reranker_evidence["model_config"]
+    remaining_cache_files = embedding_evidence["remaining_cache_files"] + reranker_evidence["remaining_cache_files"]
+    cache_note = '临时索引文件均已释放。' if remaining_cache_files == 0 else f'临时索引目录仍有 {remaining_cache_files} 个文件。'
+    settings_note = (
+        '<p class="muted">两条神经基线均为单卡单 worker（共 4 卡）。'
+        f'Qwen Embedding：{embedding_config["dtype"]} / {embedding_config["attention"].upper()}、'
+        f'max length {embedding_config["max_length"]:,}、batch {embedding_config["batch_size"]}、{embedding_config["pooling"]} pooling；'
+        f'KaLM：{reranker_config["dtype"]} / {reranker_config["attention"].upper()}、'
+        f'文档 {reranker_config["max_length"]:,} / query {reranker_config["query_max_length"]} tokens、'
+        f'chunk {reranker_config["chunk_size"]}、编码 / 评分 batch {reranker_config["batch_size"]} / {reranker_config["score_batch_size"]}、'
+        f'{reranker_config["score"]} 相关性分数。两者 query 优先使用冻结任务指令，为空时使用各自模型默认指令；Qwen 文档不加指令。'
+        f'本次启动至汇总耗时分别为 {embedding_seconds / 3600:.2f} / {reranker_seconds / 3600:.2f} 小时，含语料编码与运行开销；'
+        '表中神经基线单题耗时不含共享语料预编码，不能直接视为端到端成本。'
+        f'两者分别编码 {embedding_evidence["documents_encoded"]:,} / {reranker_evidence["documents_encoded"]:,} 篇'
+        f'（任务/档位内去重，跨任务可重复），被截断文档分别为 {embedding_evidence["truncated_documents"]:,} / {reranker_evidence["truncated_documents"]:,} 篇；'
+        f'完成 {embedding_evidence["index_jobs"]} / {reranker_evidence["index_jobs"]} 个索引任务，{cache_note}'
+        '完整设置、权重标识、逐任务索引审计与哈希见结果目录的 <code>launch.json</code>、<code>index-audits/</code> 与 <code>_COMPLETE</code>。</p>'
+    )
+    page = page.replace('  <h3>4.4 XML ', settings_note + '\n  <h3>4.4 XML ')
+
+    # The six-system legend uses two rows inside the original SVG viewport.
+    page = page.replace(
+        'const W = 560, H = 285, padL = 44, padR = 16, padT = 32, padB = 46;',
+        'const W = 560, H = 285, padL = 44, padR = 16, padT = 58, padB = 46;')
+    page = page.replace('const barW = 30, gap = 8;',
+                        'const gap = 6;\n    const barW = Math.min(30, Math.floor((groupW - 20 - gap * (DATA.systems.length - 1)) / DATA.systems.length));')
+    page = page.replace('const lx = padL + i * 130;',
+                        'const lx = padL + (i % 3) * (plotW / 3);\n      const ly = 8 + Math.floor(i / 3) * 20;')
+    page = page.replace('x="${lx}" y="8"', 'x="${lx}" y="${ly}"')
+    page = page.replace('y="17.5" font-size="11.5"', 'y="${ly + 9.5}" font-size="11.5"')
+    page = page.replace('fill="#1c2a26">${sys}</text>', 'fill="#1c2a26">${DATA.legend_labels[sys]}</text>')
+    page = page.replace('font-size="10.5" font-weight="700" fill="${DATA.colors[sys]}"',
+                        'font-size="9.5" font-weight="700" fill="${DATA.colors[sys]}"')
+
+    old_labels = '''      const shortName = sys === "Gemma-4-31B-it" ? "Gemma4" : (sys === "Qwen3.8-27B" ? "Qwen3.8" : (sys === "Qwen3.6-35B-A3B" ? "Qwen3.6" : "BM25"));
+      const anchor = sys === "BM25" ? "end" : "middle";
+      const labelDx = sys === "BM25" ? -4 : 0;
+      const topLabelY = Math.min(yF1, yNdcg) - 10;
+      const botLabelY = Math.max(yF1, yNdcg) + 16;
+      const topIsNdcg = yNdcg < yF1;
+      parts.push(`<text x="${(cx + labelDx).toFixed(1)}" y="${topLabelY.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="700" fill="${col}">${shortName} ${topIsNdcg ? 'nDCG ' + (d.ndcg*100).toFixed(1) : 'F1 ' + (d.f1*100).toFixed(1)}%</text>`);
+      parts.push(`<text x="${(cx + labelDx).toFixed(1)}" y="${botLabelY.toFixed(1)}" text-anchor="${anchor}" font-size="10.5" font-weight="700" fill="${col}">${topIsNdcg ? 'F1 ' + (d.f1*100).toFixed(1) : 'nDCG ' + (d.ndcg*100).toFixed(1)}%</text>`);'''
+    new_labels = '''      const shortName = DATA.short_names[sys];
+      const fixedTen = d.pred === 10;
+      const labelX = cx + (fixedTen ? -9 : 0);
+      const anchor = fixedTen ? "end" : "middle";
+      const topIsNdcg = yNdcg < yF1;
+      labels.push({ x: labelX, y: Math.min(yF1, yNdcg) - 10, anchor, col,
+        text: `${shortName} ${topIsNdcg ? 'nDCG ' + (d.ndcg*100).toFixed(1) : 'F1 ' + (d.f1*100).toFixed(1)}%` });
+      labels.push({ x: labelX, y: Math.max(yF1, yNdcg) + 16, anchor, col,
+        text: `${shortName} ${topIsNdcg ? 'F1 ' + (d.f1*100).toFixed(1) : 'nDCG ' + (d.ndcg*100).toFixed(1)}%` });'''
+    if old_labels not in page:
+        raise ValueError("Historical tradeoff label block changed")
+    page = page.replace(old_labels, new_labels)
+    start = page.index('  function renderTradeoff(tier) {')
+    end = page.index('  function setTier(tier) {', start)
+    tradeoff = page[start:end].replace('    let parts = [];', '    let parts = [];\n    const labels = [];')
+    tradeoff = tradeoff.replace('    svg.innerHTML = parts.join("");', '''    // Move overlapping text only; metric markers retain their exact coordinates.
+    const placed = [];
+    labels.sort((a, b) => a.y - b.y).forEach((label) => {
+      const width = label.text.length * 5.8;
+      const left = label.anchor === "end" ? label.x - width : label.x - width / 2;
+      const right = left + width;
+      placed.forEach((other) => {
+        if (left < other.right + 4 && right > other.left - 4 && Math.abs(label.y - other.y) < 14) {
+          label.y = other.y + 14;
+        }
+      });
+      placed.push({ left, right, y: label.y });
+      parts.push(`<text x="${label.x.toFixed(1)}" y="${label.y.toFixed(1)}" text-anchor="${label.anchor}" font-size="10.5" font-weight="700" fill="${label.col}">${label.text}</text>`);
+    });
+    svg.innerHTML = parts.join("");''')
+    page = page[:start] + tradeoff + page[end:]
+    page = page.replace('<option value="bm_rec">按 BM25 Recall@10 降序</option>',
+                        '<option value="bm_rec">按 BM25 Recall@10 降序</option>'
+                        '<option value="embed_f1">按 Qwen Embedding F1@10 降序</option>'
+                        '<option value="kalm_f1">按 KaLM F1@10 降序</option>'
+                        '<option value="kalm_ndcg">按 KaLM nDCG@10 降序</option>')
+    page = page.replace('      return a.localeCompare(b);',
+                        f'''      if (sortBy === "embed_f1") return DATA.per_task[b].systems["{EMBEDDING}"][tier].f1 - DATA.per_task[a].systems["{EMBEDDING}"][tier].f1;
+      if (sortBy === "kalm_f1") return DATA.per_task[b].systems["{RERANKER}"][tier].f1 - DATA.per_task[a].systems["{RERANKER}"][tier].f1;
+      if (sortBy === "kalm_ndcg") return DATA.per_task[b].systems["{RERANKER}"][tier].ndcg - DATA.per_task[a].systems["{RERANKER}"][tier].ndcg;
+      return a.localeCompare(b);''')
+    return page
 
 
 def build_html(data: dict[str, Any]) -> str:
@@ -73,6 +209,8 @@ def build_html(data: dict[str, Any]) -> str:
     q36_ov = q36["overall"]
     g4_ov = g4["overall"]
     bm_ov = bm["overall"]
+    embedding_ov = macro[EMBEDDING]["overall"]
+    reranker_ov = macro[RERANKER]["overall"]
 
     web_before = lv["Qwen3.6_web_en"]["before"]
     web_after = lv["Qwen3.6_web_en"]["after"]
@@ -193,10 +331,19 @@ def build_html(data: dict[str, Any]) -> str:
             )
         return "\n".join(rows)
 
-    # Pre-render embedded compact JSON payload for interactive charts & 16-task table
+    # Pre-render embedded compact JSON payload for interactive charts & task table.
     embedded_payload = {
         "systems": [s for s, _, _ in SYSTEM_DISPLAY],
         "colors": SYSTEM_COLORS,
+        "legend_labels": {s: s for s, _, _ in SYSTEM_DISPLAY} | {
+            EMBEDDING: "Qwen Embed 8B", RERANKER: "KaLM Large-R2",
+        },
+        "short_names": {
+            "Qwen3.8-27B": "Qwen3.8", "Gemma-4-31B-it": "Gemma4",
+            "Qwen3.6-35B-A3B": "Qwen3.6", "BM25": "BM25",
+            EMBEDDING: "Qwen Embed", RERANKER: "KaLM",
+        },
+        "neural_baselines": data["neural_baselines"],
         "tasks_18": tasks_18,
         "task_labels": {r[3]: f"{r[1]} · {r[2].upper()}" for r in TASK_META},
         "mean_gold": mean_gold,
@@ -277,6 +424,7 @@ def build_html(data: dict[str, Any]) -> str:
         ("Gemma-4-31B-it__vs__BM25", "Gemma-4-31B-it − BM25"),
         ("Qwen3.6-35B-A3B__vs__BM25", "Qwen3.6-35B-A3B − BM25"),
     ]
+    pair_labels.extend((f"{left}__vs__{right}", f"{left} − {right}") for left, right in NEW_PAIRS)
     for pkey, plabel in pair_labels:
         for tier in ("overall", "lite", "full"):
             d = diffs[pkey][tier]
@@ -321,22 +469,22 @@ def build_html(data: dict[str, Any]) -> str:
         ("有效提交 / 总样本", lambda s: f'{eff[s]["valid_count"]} / {eff[s]["total_count"]} ({eff[s]["valid_count"]/eff[s]["total_count"]*100:.2f}%)'),
         ("平均提交文档数（中位数）", lambda s: f'{eff[s]["mean_pred_valid"]:.2f} ({eff[s]["median_pred_valid"]:.1f})'),
         ("提交分布：仅 1 篇 / ≤3 篇 / 满 10 篇", lambda s: f'{eff[s]["pred_eq_1_pct"]*100:.1f}% / {eff[s]["pred_le_3_pct"]*100:.1f}% / {eff[s]["pred_eq_10_pct"]*100:.1f}%'),
-        ("有效样本平均 Agent 步数 / 工具调用", lambda s: f'{eff[s]["mean_steps_valid"]:.2f} 步 / {eff[s]["mean_tools_valid"]:.2f} 次' if eff[s]["mean_steps_valid"] else "—（纯词法索引）"),
+        ("有效样本平均 Agent 步数 / 工具调用", lambda s: f'{eff[s]["mean_steps_valid"]:.2f} 步 / {eff[s]["mean_tools_valid"]:.2f} 次' if eff[s]["mean_steps_valid"] else ("—（独立检索 / 评分）" if s in (EMBEDDING, RERANKER) else "—（纯词法索引）")),
         ("有效样本 Bash / Host Read 次数", lambda s: f'{eff[s]["mean_bash_valid"]:.2f} / {eff[s]["mean_reads_valid"]:.2f}' if eff[s]["mean_bash_valid"] else "—"),
-        ("单题 P50 / P95 耗时（有效）", lambda s: f'{eff[s]["p50_wall_seconds_valid"]:.1f}s / {eff[s]["p95_wall_seconds_valid"]:.1f}s' if eff[s]["p50_wall_seconds_valid"] else "—"),
+        ("单题 P50 / P95 耗时（有效）", lambda s: f'{eff[s]["p50_wall_seconds_valid"]:.1f}s / {eff[s]["p95_wall_seconds_valid"]:.1f}s' + ("（不含语料预编码）" if s in (EMBEDDING, RERANKER) else "") if eff[s]["p50_wall_seconds_valid"] else "—"),
         ("均值 / P95 完整轨迹 Tokens", lambda s: f'{eff[s]["mean_traj_tokens_all"]:,.0f} / {eff[s]["p95_traj_tokens_all"]:,}' if eff[s]["mean_traj_tokens_all"] else "—"),
         ("累计 API 输入 / 输出 Tokens（均/题）", lambda s: f'{eff[s]["mean_in_tokens_valid"]:,.0f} / {eff[s]["mean_out_tokens_valid"]:,.0f}' if eff[s]["mean_in_tokens_valid"] else "—"),
-        ("JSON 修复触发 / 挽回", lambda s: f'{eff[s]["repair_triggered"]} / {eff[s]["repair_rescued"]}'),
-        ("XML 实况恢复题 / 有效题 / 调用", lambda s: f'{eff[s]["live_xml"]["xml_recovered_samples"]} / {eff[s]["live_xml"]["xml_recovered_valid_samples"]} / {eff[s]["live_xml"]["xml_recovered_calls"]}'),
+        ("JSON 修复触发 / 挽回", lambda s: "—" if s in (EMBEDDING, RERANKER) else f'{eff[s]["repair_triggered"]} / {eff[s]["repair_rescued"]}'),
+        ("XML 实况恢复题 / 有效题 / 调用", lambda s: "—" if s in (EMBEDDING, RERANKER) else f'{eff[s]["live_xml"]["xml_recovered_samples"]} / {eff[s]["live_xml"]["xml_recovered_valid_samples"]} / {eff[s]["live_xml"]["xml_recovered_calls"]}'),
         ("失败原因统计", lambda s: ", ".join(f'{k}: {v}' for k, v in sorted(eff[s]["failure_kinds"].items())) if eff[s]["failure_kinds"] else "无失败 (0)"),
     ]
     for label, fn in eff_specs:
         eff_rows_html.append(
-            f'<tr><th>{label}</th><td>{fn("Qwen3.8-27B")}</td><td>{fn("Gemma-4-31B-it")}</td><td>{fn("Qwen3.6-35B-A3B")}</td><td>{fn("BM25")}</td></tr>'
+            f'<tr><th>{label}</th>' + ''.join(f'<td>{fn(s)}</td>' for s, _, _ in SYSTEM_DISPLAY) + '</tr>'
         )
 
     # The checked-in snapshot has visual refinements absent from its old generator.
-    # Keep that exact DOM, stylesheet, SVG, and chart code; replace data/text only.
+    # Preserve its stylesheet and architecture; adapt chart labels to six systems.
     template_path = ROOT / "docs/project-progress-20261129/index.html"
     page = template_path.read_text(encoding="utf-8")
     original_style = re.search(r"<style>.*?</style>", page, re.S).group()
@@ -348,7 +496,7 @@ def build_html(data: dict[str, Any]) -> str:
         ("tasks_16", "tasks_18"), ("16 任务", "18 任务"), ("16任务", "18任务"),
         ("16 项", "18 项"), ("16 活跃", "18 活跃"),
         ("16-Task", "18-Task"), ("1,600", "1,800"), ("6,400", "7,200"),
-        ("800 道", "900 道"), ("800 次", "900 次"),
+        ("800 道", "900 道"),
         ("4 项低区分度任务替换中", "2 项低区分度任务替换中"),
         ("替换建设中（4 项）", "替换建设中（2 项）"),
         ("（16 已评测 + 4 替换中）", "（18 已评测 + 2 替换中）"),
@@ -356,7 +504,10 @@ def build_html(data: dict[str, Any]) -> str:
     ]:
         page = page.replace(before, after)
 
-    # Table wrappers and headers stay byte-for-byte in their existing locations.
+    page = re.sub(r"(?<![\d,])800 次", "900 次", page)
+    # Keep the existing table wrappers; add systems to the diagnostic header.
+    page = page.replace('<th>Qwen3.6-35B-A3B</th><th>BM25 基线</th>',
+                        f'<th>Qwen3.6-35B-A3B</th><th>{EMBEDDING}</th><th>{RERANKER}</th><th>BM25 基线</th>')
     bodies = [
         "".join(matrix_rows_html), "".join(list_rows_html),
         make_leaderboard_rows("overall"), make_leaderboard_rows("lite"), make_leaderboard_rows("full"),
@@ -373,13 +524,13 @@ def build_html(data: dict[str, Any]) -> str:
         (pct(g4_ov["f1_at_10"]),
          f'<b>Gemma-4-31B-it</b>（均值提交 {g4_ov["mean_pred_valid_macro"]:.2f} 篇）；'
          f'Qwen3.8-27B 为 {pct(q38_ov["f1_at_10"])}，总体差值 CI 跨零，Lite 上 Gemma 显著领先'),
-        (f'{pct(q38_ov["ndcg_at_10"])} / {pct(q38_ov["recall_at_10"])}',
-         f'<b>Qwen3.8-27B</b>（有效率 {pct(q38_ov["valid_rate"])}）；'
-         f'nDCG 领先 Gemma-4 +{(q38_ov["ndcg_at_10"]-g4_ov["ndcg_at_10"])*100:.2f} pp，'
-         f'Recall 领先 +{(q38_ov["recall_at_10"]-g4_ov["recall_at_10"])*100:.2f} pp'),
-        (f'+{(q38_ov["f1_at_10"]-bm_ov["f1_at_10"])*100:.1f} pp',
-         f'F1@10 均值对比（{pct(q38_ov["f1_at_10"])} vs BM25 {pct(bm_ov["f1_at_10"])}）；'
-         f'nDCG@10 增益 +{(q38_ov["ndcg_at_10"]-bm_ov["ndcg_at_10"])*100:.1f} pp'),
+        (f'{pct(reranker_ov["ndcg_at_10"])} / {pct(reranker_ov["recall_at_10"])}',
+         f'<b>{RERANKER}</b>（有效率 100%）；'
+         f'nDCG 领先 Qwen3.8 +{(reranker_ov["ndcg_at_10"]-q38_ov["ndcg_at_10"])*100:.2f} pp，'
+         f'Recall 领先 +{(reranker_ov["recall_at_10"]-q38_ov["recall_at_10"])*100:.2f} pp'),
+        (f'+{(reranker_ov["f1_at_10"]-bm_ov["f1_at_10"])*100:.1f} pp',
+         f'KaLM F1@10 对比 BM25（{pct(reranker_ov["f1_at_10"])} vs {pct(bm_ov["f1_at_10"])}）；'
+         f'nDCG@10 增益 +{(reranker_ov["ndcg_at_10"]-bm_ov["ndcg_at_10"])*100:.1f} pp'),
     ]
     stat_index = 0
     def update_stat(match: re.Match) -> str:
@@ -398,7 +549,7 @@ def build_html(data: dict[str, Any]) -> str:
     page = page.replace("4 项待替换任务（低区分度排查与替代数据建设最新进展）",
                         "百科已合入与剩余 2 项替换任务的建设进展")
     page = re.sub(r'<p class="muted">在先期 BM25 Dev 基线校验中.*?</p>',
-        '<p class="muted">原先因关键词召回饱和而排除的 4 项任务中，中英文百科已完成源替换、冻结套件构建及四系统正式 Test 评测。当前正式口径为 18 项；剩余 <code>scientific_zh</code> 与 <code>enterprise_zh</code> 继续推进人工复核与补标：</p>', page, count=1, flags=re.S)
+        '<p class="muted">原先因关键词召回饱和而排除的 4 项任务中，中英文百科已完成源替换、冻结套件构建及六系统正式 Test 评测。当前正式口径为 18 项；剩余 <code>scientific_zh</code> 与 <code>enterprise_zh</code> 继续推进人工复核与补标：</p>', page, count=1, flags=re.S)
     page = page.replace("READY TO INTEGRATE · 2026-11-28 验收通过", "COMPLETED · 2026-11-30 已正式合入")
     encyclopedia_text = (
         '<strong>正式 Test 结果</strong>：<strong>MuSiQue</strong>（2/3/4-hop）与 <strong>MIRACL-zh</strong> 已合入新冻结套件，每系统 200 次执行、选题哈希一致。'
@@ -414,9 +565,11 @@ def build_html(data: dict[str, Any]) -> str:
         f'Gemma-4 平均提交 <strong>{g4_ov["mean_pred_valid_macro"]:.2f} 篇</strong>，F1@10 <strong>{pct(g4_ov["f1_at_10"])}</strong>；'
         f'Qwen3.8 平均提交 <strong>{q38_ov["mean_pred_valid_macro"]:.2f} 篇</strong>，F1@10 为 {pct(q38_ov["f1_at_10"])}。'
         '总体和 Full 的差值区间跨零，Lite 上 Gemma−Qwen3.8 为 +1.85 pp [95% CI +0.11, +3.65]。'
-        f'Qwen3.8 的 nDCG@10 / Recall@10 为 <strong>{pct(q38_ov["ndcg_at_10"])} / {pct(q38_ov["recall_at_10"])}</strong>，'
-        f'领先 Gemma-4 +{(q38_ov["ndcg_at_10"]-g4_ov["ndcg_at_10"])*100:.2f} / +{(q38_ov["recall_at_10"]-g4_ov["recall_at_10"])*100:.2f} pp；'
-        f'其 F1@1 / F1@3 为 {pct(q38_ov["f1_at_1"])} / {pct(q38_ov["f1_at_3"])}。'
+        f'新增 KaLM 的 nDCG@10 / Recall@10 为 <strong>{pct(reranker_ov["ndcg_at_10"])} / {pct(reranker_ov["recall_at_10"])}</strong>，均居六系统首位；'
+        f'Qwen Embedding 为 {pct(embedding_ov["ndcg_at_10"])} / {pct(embedding_ov["recall_at_10"])}。'
+        f'两者固定返回 10 篇，F1@10 分别为 <strong>{pct(reranker_ov["f1_at_10"])} / {pct(embedding_ov["f1_at_10"])}</strong>。'
+        f'在这批 qrels 上，即使 top 10 包含全部正例，固定返回 10 篇的宏均 F1 上限也只有 <strong>{pct(data["fixed_top10_f1_ceiling"])}</strong>；'
+        '可变返回篇数的 LLM 与固定 top 10 基线需结合 nDCG、Recall 一起看。'
     )
     page = re.sub(r'(<div class="note info">\s*)<strong>核心权衡洞察：.*?(</div>)',
                   lambda match: match[1] + insight + match[2], page, count=1, flags=re.S)
@@ -424,7 +577,8 @@ def build_html(data: dict[str, Any]) -> str:
     diagnostics_text = (
         f'18 任务总体从 Lite 200 扩至 Full 1,000，Qwen3.8 的 ΔF1 为 <strong>{q38_ov["full_minus_lite"]["f1_at_10"]*100:+.2f} pp</strong>，'
         f'Gemma-4 为 {g4_fl["f1_at_10"]*100:+.2f} pp；当前 EN 10 / ZH 8 项任务，待替换的两项均为中文。'
-        '新百科双档均值上，Gemma-4 两项 F1@10 均为第一，Qwen3.6 两项 nDCG/Recall 均高于 Qwen3.8，'
+        f'Qwen Embedding / KaLM 的 ΔF1 分别为 {embedding_ov["full_minus_lite"]["f1_at_10"]*100:+.2f} / {reranker_ov["full_minus_lite"]["f1_at_10"]*100:+.2f} pp。'
+        '三款 LLM 的新百科双档均值上，Gemma-4 两项 F1@10 均为第一，Qwen3.6 两项 nDCG/Recall 均高于 Qwen3.8，'
         f'有 <strong>{enc_q36["xml_recovered_samples"]} 题 / {enc_q36["xml_recovered_calls"]} 次</strong> XML 工具调用实况恢复。'
         '百科没有修复关闭对照，不能把全部领先幅度归因于修复。'
         f'Qwen3.8 两项百科 Full F1 均未下降，本次百科吞吐为 <strong>{enc["systems"]["Qwen3.8-27B"]["queries_per_hour"]:.1f} 次执行/h</strong>。'
@@ -440,6 +594,7 @@ def build_html(data: dict[str, Any]) -> str:
     page = re.sub(r'Qwen3.6 全量仍有 .*?。下一步',
                   lambda _: f'Qwen3.6 全量仍有 {q36_fail_total} 次失败（{q36_fail_desc}）。下一步', page, count=1)
     page = page.replace("全部 7,200 条评测轨迹", "全部 7,200 条评测记录与模型轨迹")
+    page = update_neural_sections(page, data)
     page = page.replace("__PRESERVED_STYLE__", original_style)
     if re.search(r"<style>.*?</style>", page, re.S).group() != original_style:
         raise ValueError("Historical stylesheet changed")
@@ -447,7 +602,7 @@ def build_html(data: dict[str, Any]) -> str:
 
 
 def main() -> None:
-    data = json.loads(COMPARISON_PATH.read_text(encoding="utf-8"))
+    data = add_neural_baselines(json.loads(COMPARISON_PATH.read_text(encoding="utf-8")))
     OUTPUT_HTML.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT_HTML.write_text(build_html(data), encoding="utf-8")
     print(f"Wrote standalone HTML progress page to {OUTPUT_HTML}")

@@ -61,6 +61,8 @@ class OpenAIChatAdapter:
         extra_body = deepcopy(thinking) if thinking else {}
         if generation.get("top_k") is not None:
             extra_body["top_k"] = generation["top_k"]
+        if generation.get("min_p") is not None:
+            extra_body["min_p"] = generation["min_p"]
         if extra_body:
             kwargs["extra_body"] = extra_body
         return kwargs

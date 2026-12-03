@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-02",
+  "stage": "cpu_prepared_no_model_calls",
+  "ready_for_formal": false,
+  "source_suite": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261130_enc_v1",
+  "output": "/mnt/afs2/202611/embedding_models/dci-bench/eval_data/enterprise_zh_hymt3_20261202",
+  "documents": 6083,
+  "queries": 60,
+  "positive_qrel_pairs": 77,
+  "translation_jobs": 6547,
+  "source_tokens": 3088403,
+  "max_source_tokens": 11429,
+  "split_documents": 333,
+  "max_prompt_tokens": 1567,
+  "max_output_tokens": 4096,
+  "context_limit": 8192,
+  "checks": {
+    "all_prepared_file_hashes": "pass",
+    "all_item_source_reconstruction_6143": "pass",
+    "source_corpus_inventory_hashes_6083": "pass_during_prepare",
+    "full_lite_ordered_pools_qrels_splits_query_groups": "equal_to_frozen_english_source",
+    "all_chunk_context_budgets": "pass",
+    "chunk_boundary_unit_cases": 5,
+    "python_syntax": "pass",
+    "bash_syntax": "pass",
+    "launcher_dry_run": "pass",
+    "actual_prepared_validate_only": "6547_jobs_0_responses_pass",
+    "afs_atomic_checkpoint_hard_link": "pass",
+    "mock_http": "success_resume_no_duplicate_length_rejection_incomplete_export_tamper_rejection_pass",
+    "mock_request_counts": [
+      1,
+      2,
+      2
+    ],
+    "protected_existing_files": 891,
+    "protected_existing_changed": [],
+    "sglang_full_cpu_import_help": "not_completed_afs_file_read_latency",
+    "sglang_flags": "source_checked_tensor_parallel_size_alias",
+    "model_weights_rehashed_this_turn": false,
+    "gpu_inference_executed": false,
+    "target_4x5090_runtime_verified": false,
+    "translation_semantics_verified": false,
+    "sglang_import_resolution": "pass_from_repository_root_with_explicit_pythonpath"
+  },
+  "model_id": "tencent/Hy-MT3-30B-A3B",
+  "model_revision": "48ec0c44fdea06359631240f5d7256789b70ad4e",
+  "runtime_static": {
+    "python": "3.12.14",
+    "sglang": "0.0.0.dev18110+g4309c7ce",
+    "torch": "2.13.0+cu130",
+    "transformers": "5.12.1",
+    "triton": "3.7.1"
+  },
+  "files": {
+    "README.md": "5928be1913e651e77f8554c2c7c7ad4733f565987196dd41a9f2889aead40a64",
+    "launch_5090.sh": "3cef5019302a2464a9fab7dd736a9aa638bc7197274d240534e96bc0a437ea43",
+    "prepare.py": "531c285712cbd1b961093336eedc51678ae8959fa10546ae3cb883ba52e8a0ea",
+    "translate.py": "02ca908b39d415bd1b426e322e296eee322fc0516217cfc533dab5d1e18a171e"
+  },
+  "prepared_manifest_sha256": "4697af60eff72933e72738dfaa51b70d39ab2727bb1cfe00cbae99504a5ebefe"
+}
