@@ -95,7 +95,7 @@ def execute_code_run(
         "dci_bench/agents/pi_agent.py", "dci_bench/agents/code_agent.py", "dci_bench/backends/manifest.py",
         "dci_bench/tasks/code_retrieval.py", "dci_bench/tasks/mteb_llm_retrieval.py",
         "dci_bench/results/code_runner.py", "dci_bench/results/phase4_runner.py",
-        "scripts/run_code_task.py", "pi-dci/scripts/dci-run.ts", "pi-dci/scripts/dci-runtime.ts",
+        "scripts/eval/run_code_task.py", "pi-dci/scripts/dci-run.ts", "pi-dci/scripts/dci-runtime.ts",
     ]
     source_names.extend(path.relative_to(root).as_posix() for path in sorted(
         (root / "dci_bench/backends/adapters").rglob("*.py")))

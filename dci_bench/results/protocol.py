@@ -407,6 +407,11 @@ def _normalize_metrics(
     missing = [name for name in metric_names(metric_ks) if name not in normalized]
     if missing:
         raise ResultValidationError(f"metrics missing required fields: {missing}")
+    for key, value in source.items():
+        if key in normalized or key in METRIC_FAMILIES or key in {"valid_output", "failure_reason"}:
+            continue
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            normalized[key] = float(_require_number(value, f"metrics.{key}"))
     return normalized
 
 

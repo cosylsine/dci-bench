@@ -83,10 +83,12 @@ _ALLOWED_UNBUDGETED_GENERATION_KEYS = frozenset(
         "max_tokens",
         "seed",
         "enable_thinking",
+        "preserve_thinking",
         "top_p",
         "top_k",
         "min_p",
         "presence_penalty",
+        "repetition_penalty",
         "reasoning_effort",
         "parallel_tool_calls",
     }
@@ -147,10 +149,10 @@ def _resolved_generation_config(
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError("backend generation_config.seed must be a non-negative integer")
             resolved["seed"] = value
-        elif key == "enable_thinking":
+        elif key in {"enable_thinking", "preserve_thinking"}:
             if not isinstance(value, bool):
-                raise ValueError("backend generation_config.enable_thinking must be a boolean")
-            resolved["enable_thinking"] = value
+                raise ValueError(f"backend generation_config.{key} must be a boolean")
+            resolved[key] = value
         elif key == "parallel_tool_calls" and value is not None:
             if not isinstance(value, bool):
                 raise ValueError("backend generation_config.parallel_tool_calls must be a boolean")
@@ -171,6 +173,10 @@ def _resolved_generation_config(
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not (-2 <= value <= 2):
                 raise ValueError("backend generation_config.presence_penalty must be in [-2, 2]")
             resolved["presence_penalty"] = value
+        elif key == "repetition_penalty" and value is not None:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+                raise ValueError("backend generation_config.repetition_penalty must be positive")
+            resolved["repetition_penalty"] = value
         elif key == "reasoning_effort" and value is not None:
             if not isinstance(value, str) or not value.strip():
                 raise ValueError("backend generation_config.reasoning_effort must be a non-empty string")
@@ -583,7 +589,9 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--top-k", type=int)
     parser.add_argument("--min-p", type=float)
     parser.add_argument("--presence-penalty", type=float)
+    parser.add_argument("--repetition-penalty", type=float)
     parser.add_argument("--enable-thinking", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--preserve-thinking", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--reasoning-effort")
     parser.add_argument("--parallel-tool-calls", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--max-running-requests", type=int)
@@ -610,7 +618,9 @@ def main() -> None:
         ("top_k", "top_k"),
         ("min_p", "min_p"),
         ("presence_penalty", "presence_penalty"),
+        ("repetition_penalty", "repetition_penalty"),
         ("enable_thinking", "enable_thinking"),
+        ("preserve_thinking", "preserve_thinking"),
         ("reasoning_effort", "reasoning_effort"),
         ("parallel_tool_calls", "parallel_tool_calls"),
     ):

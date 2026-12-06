@@ -20,6 +20,8 @@ class OpenAIChatAdapter:
             }
             if generation.get("reasoning_effort") is not None:
                 chat_template_kwargs["reasoning_effort"] = generation["reasoning_effort"]
+            if generation.get("preserve_thinking") is not None:
+                chat_template_kwargs["preserve_thinking"] = generation["preserve_thinking"]
             return {"chat_template_kwargs": chat_template_kwargs}
         policy = backend.get("thinking_policy")
         if not isinstance(policy, dict) or set(policy) - {"mode", "evidence", "extra_body"}:
@@ -63,6 +65,8 @@ class OpenAIChatAdapter:
             extra_body["top_k"] = generation["top_k"]
         if generation.get("min_p") is not None:
             extra_body["min_p"] = generation["min_p"]
+        if generation.get("repetition_penalty") is not None:
+            extra_body["repetition_penalty"] = generation["repetition_penalty"]
         if extra_body:
             kwargs["extra_body"] = extra_body
         return kwargs

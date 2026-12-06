@@ -1,76 +1,87 @@
-"""Task discovery and selection for the frozen document benchmark."""
+"""Task discovery, selection, and Python evaluation API for DCI-Bench."""
 from __future__ import annotations
 
 from collections.abc import Sequence
-import json
 from pathlib import Path
-import subprocess
-import sys
+from typing import Any
 
-from dci_bench.data.benchmark_v2 import TASK_IDS
+from dci_bench.runner import (
+    DEFAULT_RESULTS_ROOT,
+    _validate_optional_positive_int,
+    build_execution_plan,
+    execute_plan,
+    resolve_model_specs,
+)
+from dci_bench.tasks.document import DEFAULT_DATA_ROOT, TIERS, resolve_tasks
 
 
 def get_tasks(tasks: str | Sequence[str] | None = None) -> list[str]:
-    """Return sorted task IDs, accepting a name, list, or comma-separated names.
-
-    Omitting ``tasks`` selects the complete benchmark. Repeated names execute
-    once; an empty selection or an unknown name is an error.
-    """
-
-    if tasks is None:
-        return sorted(TASK_IDS)
-    values = [tasks] if isinstance(tasks, str) else tasks
-    selected = set()
-    for value in values:
-        if not isinstance(value, str):
-            raise ValueError('task names must be strings')
-        names = [name.strip() for name in value.split(',')]
-        if any(not name for name in names):
-            raise ValueError('task names must not be empty')
-        selected.update(names)
-    if not selected:
-        raise ValueError('select at least one task')
-    unknown = selected.difference(TASK_IDS)
-    if unknown:
-        raise ValueError('unknown tasks: ' + ', '.join(sorted(unknown))
-                         + '; available tasks: ' + ', '.join(sorted(TASK_IDS)))
-    return sorted(selected)
+    """Return sorted task IDs, accepting a name, list, comma-separated names, or 'en'/'zh'/'all'."""
+    return [task.name for task in resolve_tasks(tasks)]
 
 
 class DCIBench:
-    """Evaluate model keys on a fixed list of frozen document tasks.
+    """Evaluate models and tasks cell-by-cell in MTEB style."""
 
-    Local presets use the established serving scripts. Any other model uses
-    an existing service described by ``backend_manifest``. Evaluation requires
-    this repository checkout and its benchmark/runtime dependencies.
-    """
+    def __init__(
+        self,
+        tasks: str | Sequence[str] | None = None,
+        *,
+        data_root: str | Path | None = None,
+        suite: str | Path | None = None,
+    ):
+        root = data_root if data_root is not None else suite
+        self.data_root = Path(root).resolve() if root is not None else DEFAULT_DATA_ROOT.resolve()
+        self.task_specs = resolve_tasks(tasks, data_root=self.data_root)
+        self.tasks = [t.name for t in self.task_specs]
 
-    def __init__(self, tasks: str | Sequence[str] | None = None, *, suite: str | Path | None = None):
-        self.tasks = get_tasks(tasks)
-        self.suite = Path(suite).resolve() if suite is not None else None
-
-    def run(self, model: str, *, output_folder: str | Path, split: str = 'test',
-            backend_manifest: str | Path | None = None, prices: str | Path | None = None,
-            concurrency: int = 4, preflight_concurrency: int = 4,
-            runtime_config: str | Path | None = None, resume: bool = False) -> dict:
-        """Execute evaluation and return its summary; preserve existing output.
-
-        Set ``resume=True`` to reuse the same directory with identical model,
-        tasks, split and runtime. This method starts real model evaluation.
-        """
-
-        root = Path(__file__).resolve().parents[1]
-        output = Path(output_folder).resolve()
-        command = [sys.executable, '-m', 'dci_bench', '--model', model,
-                   '--tasks', *self.tasks, '--split', split, '--execute',
-                   '--output', str(output), '--concurrency', str(concurrency),
-                   '--preflight-concurrency', str(preflight_concurrency)]
-        for option, value in (('--suite', self.suite), ('--backend-manifest', backend_manifest),
-                              ('--prices', prices), ('--runtime-config', runtime_config)):
-            if value is not None:
-                command.extend([option, str(Path(value).resolve())])
-        if resume:
-            command.append('--resume')
-        subprocess.run(command, cwd=root, check=True)
-        summary = output / 'summary.json' if backend_manifest is not None else output / split / 'summary.json'
-        return json.loads(summary.read_text(encoding='utf-8'))
+    def run(
+        self,
+        model: str | Sequence[str],
+        *,
+        output_folder: str | Path = DEFAULT_RESULTS_ROOT,
+        split: str = "test",
+        tiers: Sequence[str] = tuple(TIERS),
+        force: bool = False,
+        execute: bool = True,
+        gpus: str = "0,1,2,3",
+        query_batch_size: int | None = None,
+        doc_batch_size: int | None = None,
+        workers: int = 8,
+        backend_manifest: str | Path | None = None,
+        prices: str | Path | None = None,
+        concurrency: int = 4,
+        preflight_concurrency: int = 4,
+        runtime_config: str | Path | None = None,
+        bridge_port: int | None = None,
+    ) -> dict[str, Any]:
+        query_batch_size = _validate_optional_positive_int(query_batch_size, "query_batch_size")
+        doc_batch_size = _validate_optional_positive_int(doc_batch_size, "doc_batch_size")
+        models_arg = [model] if isinstance(model, str) else list(model)
+        model_specs = resolve_model_specs(models_arg, backend_manifest=backend_manifest)
+        plan = build_execution_plan(
+            models=model_specs,
+            tasks=self.task_specs,
+            tiers=tiers,
+            split=split,
+            output_root=output_folder,
+            data_root=self.data_root,
+            force=force,
+        )
+        if not execute:
+            return plan
+        return execute_plan(
+            plan,
+            models=model_specs,
+            tasks=self.task_specs,
+            gpus=gpus,
+            query_batch_size=query_batch_size,
+            doc_batch_size=doc_batch_size,
+            workers=workers,
+            concurrency=concurrency,
+            preflight_concurrency=preflight_concurrency,
+            backend_manifest=backend_manifest,
+            prices=prices,
+            runtime_config=runtime_config,
+            bridge_port=bridge_port,
+        )

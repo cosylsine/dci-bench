@@ -1,116 +1,232 @@
-"""Run selected document tasks using a model preset or an existing service."""
+"""Unified CLI for DCI-Bench cell-by-cell evaluation, status, and reporting."""
 from __future__ import annotations
 
 import argparse
 import json
 import os
 from pathlib import Path
-import subprocess
-import sys
 
-from dci_bench.evaluation import get_tasks
-
-
-ROOT = Path(__file__).resolve().parents[1]
-MODEL_LAUNCHERS = {
-    'Qwen3.6-35B-A3B': 'launch_benchmark20_qwen36_5090.sh',
-    'Qwen3.8-27B': 'launch_benchmark20_qwen38_5090.sh',
-    'MiniCPM5-2B': 'launch_benchmark20_minicpm5_5090.sh',
-    'gemma-4-31B-it': 'launch_benchmark20_gemma4_5090.sh',
-    'gemma-4-E4B-it': 'launch_benchmark20_gemma4_e4b_5090.sh',
-}
-DEFAULT_SUITE = '/mnt/afs2/202611/embedding_models/dci-bench/eval_data/benchmark_v2_20261203_20tasks_v1'
+from dci_bench.models.registry import list_models
+from dci_bench.runner import (
+    DEFAULT_REPORT_DIR,
+    DEFAULT_RESULTS_ROOT,
+    aggregate_reports,
+    build_execution_plan,
+    collect_status_matrix,
+    execute_plan,
+    format_status_table,
+    resolve_model_specs,
+)
+from dci_bench.tasks.document import DEFAULT_DATA_ROOT, TIERS, resolve_tasks
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--model', '--model-key', dest='model',
-                        help='preset model key, or any model key with --backend-manifest')
-    parser.add_argument('--tasks', '--task', nargs='+', action='extend',
-                        help='space- or comma-separated task IDs; repeatable; default: all 20 tasks')
-    parser.add_argument('--list-tasks', action='store_true')
-    parser.add_argument('--list-models', action='store_true', help='list built-in local serving presets')
-    parser.add_argument('--suite', type=Path,
-                        default=Path(os.environ.get('BENCHMARK_SUITE', DEFAULT_SUITE)))
-    split = parser.add_mutually_exclusive_group()
-    split.add_argument('--split', choices=['smoke', 'dev', 'test'], default='smoke')
-    split.add_argument('--full', dest='split', action='store_const', const='test',
-                       help='alias for --split test; compatible with --tasks')
-    parser.add_argument('--backend-manifest', type=Path, help='use an already running model service')
-    parser.add_argument('--prices', type=Path, help='pinned price quote required for a remote API')
-    parser.add_argument('--runtime-config', type=Path,
-                        default=os.environ.get('DCI_RUNTIME_CONFIG'))
-    parser.add_argument('--concurrency', type=int, choices=[4, 8, 16],
-                        default=int(os.environ.get('CONCURRENCY', '4')))
-    parser.add_argument('--preflight-concurrency', type=int, choices=[1, 2, 4, 8, 16],
-                        default=int(os.environ.get('PREFLIGHT_CONCURRENCY', '4')))
-    parser.add_argument('--bridge-port', type=int)
-    parser.add_argument('--output', '--run-dir', dest='output', type=Path)
-    parser.add_argument('--resume', action='store_true', help='resume the identical --output directory')
-    action = parser.add_mutually_exclusive_group()
-    action.add_argument('--execute', action='store_true', help='start evaluation; default: print plan only')
-    action.add_argument('--preflight-only', action='store_true', help='CPU checks without model calls')
-    action.add_argument('--serving-smoke-only', action='store_true', help='check a preset service without evaluation')
-    args = parser.parse_args(argv)
-    if args.list_tasks or args.list_models:
-        values = {}
-        if args.list_tasks:
-            values['tasks'] = get_tasks()
-        if args.list_models:
-            values['models'] = sorted(MODEL_LAUNCHERS)
-        print(json.dumps(values, ensure_ascii=False, indent=2))
-        return 0
-    if not args.model:
-        parser.error('--model is required unless listing tasks or models')
-    if args.backend_manifest is None and args.model not in MODEL_LAUNCHERS:
-        parser.error('unknown model preset; supply --backend-manifest for an existing service, '
-                     'or use --list-models')
-    if args.resume and args.output is None:
-        parser.error('--resume requires --output')
-    if args.prices and args.backend_manifest is None:
-        parser.error('--prices requires --backend-manifest')
-    if args.serving_smoke_only and args.backend_manifest is not None:
-        parser.error('--serving-smoke-only requires a built-in model preset without --backend-manifest')
+    parser.add_argument(
+        "--models",
+        "--model",
+        "--model-key",
+        dest="models",
+        nargs="+",
+        action="extend",
+        help="Model name(s) or alias(es); single model for multi-task, or multi-model for single task",
+    )
+    parser.add_argument(
+        "--tasks",
+        "--task",
+        dest="tasks",
+        nargs="+",
+        action="extend",
+        help="Task IDs (or 'all', 'en', 'zh'); space- or comma-separated; default: all 20 tasks",
+    )
+    parser.add_argument(
+        "--tiers",
+        nargs="+",
+        choices=tuple(TIERS),
+        default=["lite", "full"],
+        help="Candidate pool tiers to evaluate (default: lite full)",
+    )
+    split_group = parser.add_mutually_exclusive_group()
+    split_group.add_argument("--split", choices=["smoke", "dev", "test"], default="smoke")
+    split_group.add_argument(
+        "--full",
+        dest="split",
+        action="store_const",
+        const="test",
+        help="Alias for --split test",
+    )
+    parser.add_argument(
+        "--data-root",
+        "--suite",
+        dest="data_root",
+        type=Path,
+        default=DEFAULT_DATA_ROOT,
+        help="Root directory of consolidated task data (default: DCI_DATA_ROOT or dci_bench_v1)",
+    )
+    parser.add_argument(
+        "--output-root",
+        "--output",
+        dest="output_root",
+        type=Path,
+        default=DEFAULT_RESULTS_ROOT,
+        help="Cell results root directory (default: results/runs)",
+    )
+    parser.add_argument("--list-tasks", action="store_true", help="List registered tasks")
+    parser.add_argument("--list-models", action="store_true", help="List registered models")
+    parser.add_argument("--status", action="store_true", help="Show model x task completion matrix")
+    parser.add_argument("--report", action="store_true", help="Aggregate completed cells into report and PR SVGs")
+    parser.add_argument("--report-dir", type=Path, default=DEFAULT_REPORT_DIR)
+    parser.add_argument("--execute", action="store_true", help="Execute pending cells (default: plan only)")
+    parser.add_argument("--force", action="store_true", help="Re-run even if cell _COMPLETE exists")
+    parser.add_argument("--gpus", default=os.environ.get("CUDA_VISIBLE_DEVICES", "0,1,2,3"))
+    parser.add_argument(
+        "--query-batch-size",
+        type=int,
+        default=None,
+        help="Per-GPU query batch size for neural baselines (default: model registry default)",
+    )
+    parser.add_argument(
+        "--doc-batch-size",
+        "--document-batch-size",
+        dest="doc_batch_size",
+        type=int,
+        default=None,
+        help="Per-GPU document batch size for neural baselines (default: model registry default)",
+    )
+    parser.add_argument("--workers", type=int, default=8, help="CPU workers for BM25")
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        choices=[4, 8, 16],
+        default=int(os.environ.get("CONCURRENCY", "4")),
+    )
+    parser.add_argument(
+        "--preflight-concurrency",
+        type=int,
+        choices=[1, 2, 4, 8, 16],
+        default=int(os.environ.get("PREFLIGHT_CONCURRENCY", "4")),
+    )
+    parser.add_argument("--backend-manifest", type=Path, help="Use an already running model endpoint")
+    parser.add_argument("--prices", type=Path, help="Pinned price quote for remote APIs")
+    parser.add_argument("--runtime-config", type=Path, default=os.environ.get("DCI_RUNTIME_CONFIG"))
+    parser.add_argument("--bridge-port", type=int)
 
-    # A plan needs only frozen metadata, even for a local model preset. Service
-    # startup remains explicit and uses the established per-model launcher.
-    local_launch = args.backend_manifest is None and (
-        args.execute or args.preflight_only or args.serving_smoke_only)
-    if local_launch:
-        command = ['bash', str(ROOT / 'scripts' / MODEL_LAUNCHERS[args.model]), '--split', args.split]
-        if args.tasks is not None:
-            command.extend(['--tasks', *args.tasks])
-        if args.output is not None:
-            command.extend(['--resume-run' if args.resume else '--run-dir', str(args.output.resolve())])
-        if args.preflight_only:
-            command.append('--preflight-only')
-        if args.serving_smoke_only:
-            command.append('--serving-smoke-only')
-        env = dict(os.environ, DRY_RUN='0', BENCHMARK_SUITE=str(args.suite.resolve()),
-                   CONCURRENCY=str(args.concurrency), PREFLIGHT_CONCURRENCY=str(args.preflight_concurrency))
-        if args.runtime_config:
-            env['DCI_RUNTIME_CONFIG'] = str(args.runtime_config.resolve())
-        if args.bridge_port is not None:
-            env['BRIDGE_PORT'] = str(args.bridge_port)
-    else:
-        command = [sys.executable, str(ROOT / 'scripts/run_benchmark_v2.py'),
-                   '--suite', str(args.suite.resolve()), '--model', args.model,
-                   '--split', args.split, '--concurrency', str(args.concurrency),
-                   '--preflight-concurrency', str(args.preflight_concurrency)]
-        if args.tasks is not None:
-            command.extend(['--tasks', *args.tasks])
-        for option, value in (('--backend-manifest', args.backend_manifest),
-                              ('--prices', args.prices), ('--runtime-config', args.runtime_config),
-                              ('--output', args.output)):
-            if value is not None:
-                command.extend([option, str(value.resolve())])
-        if args.bridge_port is not None:
-            command.extend(['--bridge-port', str(args.bridge_port)])
-        if args.execute:
-            command.append('--execute')
-        if args.preflight_only:
-            command.append('--preflight-only')
-        if args.resume:
-            command.append('--resume')
-        env = dict(os.environ)
-    return subprocess.run(command, cwd=ROOT, env=env).returncode
+    args = parser.parse_args(argv)
+
+    if args.list_tasks or args.list_models:
+        payload: dict[str, object] = {}
+        if args.list_tasks:
+            tasks = resolve_tasks(args.tasks, data_root=args.data_root)
+            payload["tasks"] = [
+                {
+                    "name": t.name,
+                    "domain": t.domain,
+                    "language": t.language,
+                    "dataset": t.dataset,
+                    "translated": t.translated,
+                }
+                for t in tasks
+            ]
+        if args.list_models:
+            payload["models"] = [spec.to_dict() for spec in list_models()]
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.status:
+        model_specs = (
+            resolve_model_specs(args.models, backend_manifest=args.backend_manifest)
+            if args.models
+            else list_models()
+        )
+        task_specs = resolve_tasks(args.tasks, data_root=args.data_root)
+        status = collect_status_matrix(
+            output_root=args.output_root,
+            split=args.split,
+            models=model_specs,
+            tasks=task_specs,
+        )
+        print(format_status_table(status))
+        return 0
+
+    if args.report:
+        task_specs = resolve_tasks(args.tasks, data_root=args.data_root) if args.tasks else None
+        summary = aggregate_reports(
+            output_root=args.output_root,
+            report_dir=args.report_dir,
+            split=args.split,
+            tasks=[t.name for t in task_specs] if task_specs else None,
+        )
+        print(
+            json.dumps(
+                {
+                    "report_dir": str(Path(args.report_dir).resolve()),
+                    "models": {
+                        name: {
+                            "completed_tasks": row["completed_tasks"],
+                            "f1_at_10": row["overall"].get("f1_at_10"),
+                            "ndcg_at_10": row["overall"].get("ndcg_at_10"),
+                            "recall_at_10": row["overall"].get("recall_at_10"),
+                            "avg_k": row["overall"].get("avg_k"),
+                        }
+                        for name, row in summary["models"].items()
+                    },
+                    "charts": summary["charts"],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    if not args.models:
+        parser.error("--models/--model is required unless using --list-tasks, --list-models, --status, or --report")
+    for flag, value in (
+        ("--query-batch-size", args.query_batch_size),
+        ("--doc-batch-size", args.doc_batch_size),
+    ):
+        if value is not None and value < 1:
+            parser.error(f"{flag} must be a positive integer")
+    if args.prices and args.backend_manifest is None:
+        parser.error("--prices requires --backend-manifest")
+
+    try:
+        model_specs = resolve_model_specs(args.models, backend_manifest=args.backend_manifest)
+        task_specs = resolve_tasks(args.tasks, data_root=args.data_root)
+        tiers = list(dict.fromkeys(args.tiers))
+        plan = build_execution_plan(
+            models=model_specs,
+            tasks=task_specs,
+            tiers=tiers,
+            split=args.split,
+            output_root=args.output_root,
+            data_root=args.data_root,
+            force=args.force,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=os.sys.stderr)
+        return 2
+
+    print(json.dumps(plan, ensure_ascii=False, indent=2), flush=True)
+    if not args.execute:
+        return 0
+
+    execute_plan(
+        plan,
+        models=model_specs,
+        tasks=task_specs,
+        gpus=args.gpus,
+        query_batch_size=args.query_batch_size,
+        doc_batch_size=args.doc_batch_size,
+        workers=args.workers,
+        concurrency=args.concurrency,
+        preflight_concurrency=args.preflight_concurrency,
+        backend_manifest=args.backend_manifest,
+        prices=args.prices,
+        runtime_config=args.runtime_config,
+        bridge_port=args.bridge_port,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

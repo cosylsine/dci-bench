@@ -11,6 +11,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -282,6 +283,37 @@ def _git_audit(root: Path) -> dict[str, Any]:
         "diff_fingerprint": sha256_json(diff_payload),
         "audit_unavailable": False,
     }
+
+
+def _strict_source_check_enabled() -> bool:
+    return os.environ.get("DCI_STRICT_SOURCE_CHECK", "").strip().lower() in ("1", "true", "yes")
+
+
+def _resume_compatible_fingerprint(
+    *,
+    model: Mapping[str, Any] | None,
+    backend: Mapping[str, Any] | None,
+    data: Mapping[str, Any] | None,
+    benchmark_contract: Mapping[str, Any] | str | None,
+    metric_ks: Sequence[int] | None,
+    query_ids: Sequence[str],
+    code: Mapping[str, Any] | None,
+) -> str:
+    """Compute a resume fingerprint excluding volatile repo/git code hashes."""
+    filtered_code = {
+        key: value
+        for key, value in (code or {}).items()
+        if key in ("agent_runtime", "max_concurrency")
+    }
+    return compute_run_fingerprint(
+        model=model,
+        backend=backend,
+        data=data,
+        benchmark_contract=benchmark_contract,
+        metric_ks=metric_ks,
+        query_ids=query_ids,
+        code=filtered_code,
+    )
 
 
 def code_audit(repo_root: Path) -> dict[str, Any]:
@@ -1217,7 +1249,33 @@ def execute_phase4(
             raise ResultIntegrityError("existing run manifest is not an object")
         validate_run_manifest(existing_manifest)
         if existing_manifest["run_fingerprint"] != fingerprint:
-            raise ResultIntegrityError("resume run fingerprint does not match current configuration")
+            if _strict_source_check_enabled():
+                raise ResultIntegrityError("resume run fingerprint does not match current configuration")
+            existing_compat = _resume_compatible_fingerprint(
+                model=existing_manifest.get("model"),
+                backend=existing_manifest.get("backend"),
+                data=existing_manifest.get("data"),
+                benchmark_contract=existing_manifest.get("benchmark_contract"),
+                metric_ks=existing_manifest.get("metric_ks"),
+                query_ids=existing_manifest.get("query_ids", ()),
+                code=existing_manifest.get("code"),
+            )
+            current_compat = _resume_compatible_fingerprint(
+                model=model_info,
+                backend=backend_info,
+                data=data_info,
+                benchmark_contract=contract,
+                metric_ks=metric_ks,
+                query_ids=selected_query_ids,
+                code=code_info,
+            )
+            if existing_compat != current_compat:
+                raise ResultIntegrityError("resume run fingerprint does not match current configuration")
+            print(
+                "[phase4] warning: repository code/environment audit changed since initial run; "
+                "continuing resume (set DCI_STRICT_SOURCE_CHECK=1 to enforce exact code hash).",
+                file=sys.stderr,
+            )
         manifest = existing_manifest
     else:
         if run_dir.exists():

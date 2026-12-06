@@ -16,7 +16,7 @@ from statistics import mean
 from dci_bench.data.benchmark_v2 import TASK_IDS
 
 TIERS = {'lite': 200, 'full': 1000}
-METRICS = ('recall_at_10', 'f1_at_10', 'ndcg_at_10')
+METRICS = ('recall_at_10', 'precision_at_10', 'f1_at_10', 'ndcg_at_10', 'r_precision', 'oracle_k_f1')
 
 
 def fingerprint(value: object) -> str:
@@ -274,9 +274,22 @@ def summarize(samples: list[dict], *, expected_tasks: list[str], elapsed_seconds
                        if complete and selected else None}
         tier_costs = [price.cost(row['usage'])['cost_cny'] for row in selected] if price else []
         durations = sorted(row['wall_seconds'] for row in selected if row.get('wall_seconds') is not None)
+        valid_rows = [row for row in selected if row.get('valid')]
+        returned_ks = [
+            float(row['metrics']['returned_k'])
+            for row in valid_rows
+            if isinstance(row.get('metrics'), Mapping) and 'returned_k' in row['metrics']
+        ]
+        gold_ks = [
+            float(row['metrics']['gold_k'])
+            for row in selected
+            if isinstance(row.get('metrics'), Mapping) and 'gold_k' in row['metrics']
+        ]
         tiers[tier].update(
             valid=sum(row['valid'] for row in selected),
             failure_rate=mean(not row['valid'] for row in selected) if selected else None,
+            avg_k=mean(returned_ks) if returned_ks else None,
+            avg_gold_k=mean(gold_ks) if gold_ks else None,
             cost_cny=sum(tier_costs) if tier_costs and all(cost is not None for cost in tier_costs) else None,
             trajectory_tokens=_trajectory_stats(selected),
             trajectory_token_method=_trajectory_method(selected),
