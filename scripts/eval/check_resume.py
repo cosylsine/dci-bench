@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from dci_bench.models.registry import get_model, list_models
-from scripts.eval import run_benchmark_v2 as runner
+from scripts.eval import run_benchmark as runner
 
 
 def load_backend_manifest(path: Path) -> dict:
@@ -156,7 +156,7 @@ def main(argv=None):
         raise ValueError('resume launch fingerprint/configuration differs; preserve original data and settings')
     if previous_launch.get('source_fingerprint') != plan.get('source_fingerprint'):
         print(
-            '[check_benchmark20_resume] warning: repository source changed since initial launch; continuing resume '
+            '[check_resume] warning: repository source changed since initial launch; continuing resume '
             '(set DCI_STRICT_SOURCE_CHECK=1 to enforce exact source hash).',
             file=sys.stderr,
         )

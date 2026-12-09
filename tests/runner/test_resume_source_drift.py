@@ -14,12 +14,12 @@ from unittest.mock import patch
 
 from dci_bench.backends.adapters import ADAPTERS
 from dci_bench.backends.manifest import build_api_manifest, build_vllm_manifest, write_json_atomic
-from dci_bench.data.benchmark_v2 import TASK_IDS
+from dci_bench.data.suite import TASK_IDS
 from dci_bench.protocol.contracts import BENCHMARK_CONTRACT_VERSION
-from dci_bench.results import phase4_runner
+from dci_bench.results import document_runner
 from dci_bench.results.protocol import ResultIntegrityError, sample_directory_name
-from scripts.eval import check_benchmark20_resume
-from scripts.eval import run_benchmark_v2 as runner
+from scripts.eval import check_resume
+from scripts.eval import run_benchmark as runner
 from tests.models.test_backend_adapters import FixtureAdapter
 
 
@@ -78,10 +78,10 @@ class ResumeSourceDriftTests(unittest.TestCase):
         with patch.dict(os.environ, {"DCI_STRICT_SOURCE_CHECK": "1"}):
             self.assertFalse(runner.resume_plan_matches(prev, curr))
 
-    def test_run_benchmark_v2_resume_allows_source_drift_unless_strict(self):
+    def test_run_benchmark_resume_allows_source_drift_unless_strict(self):
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("dci_bench.data.benchmark_v2.audit_benchmark_v2"),
+            patch("dci_bench.data.suite.audit_suite"),
             patch.object(runner, "verify_runtime_config", return_value=None),
             patch.object(runner, "runtime_identity_payload", return_value=None),
             patch.object(runner, "run_data_preflight"),
@@ -123,10 +123,10 @@ class ResumeSourceDriftTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "configuration differs"):
                     runner.main([*argv, "--resume"])
 
-    def test_run_benchmark_v2_midrun_source_drift_warns_or_aborts(self):
+    def test_run_benchmark_midrun_source_drift_warns_or_aborts(self):
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("dci_bench.data.benchmark_v2.audit_benchmark_v2"),
+            patch("dci_bench.data.suite.audit_suite"),
             patch.object(runner, "verify_runtime_config", return_value=None),
             patch.object(runner, "runtime_identity_payload", return_value=None),
             patch("scripts.eval.inspect_local_runtime.prepare"),
@@ -226,10 +226,10 @@ class ResumeSourceDriftTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "source changed after launch"):
                     runner.main([*argv, "--output", str(out_strict)])
 
-    def test_check_benchmark20_resume_allows_source_drift_unless_strict(self):
+    def test_check_resume_allows_source_drift_unless_strict(self):
         with (
             tempfile.TemporaryDirectory() as temporary,
-            patch("dci_bench.data.benchmark_v2.audit_benchmark_v2"),
+            patch("dci_bench.data.suite.audit_suite"),
             patch.object(runner, "verify_runtime_config", return_value=None),
         ):
             root = Path(temporary)
@@ -297,7 +297,7 @@ class ResumeSourceDriftTests(unittest.TestCase):
                 os.environ.pop("DCI_STRICT_SOURCE_CHECK", None)
                 stderr = io.StringIO()
                 with redirect_stdout(io.StringIO()), redirect_stderr(stderr):
-                    self.assertEqual(check_benchmark20_resume.main(argv), 0)
+                    self.assertEqual(check_resume.main(argv), 0)
                 self.assertIn("warning: repository source changed", stderr.getvalue())
 
             with (
@@ -305,9 +305,9 @@ class ResumeSourceDriftTests(unittest.TestCase):
                 patch.dict(os.environ, {**env_vars, "DCI_STRICT_SOURCE_CHECK": "1"}, clear=False),
             ):
                 with self.assertRaisesRegex(ValueError, "configuration differs"):
-                    check_benchmark20_resume.main(argv)
+                    check_resume.main(argv)
 
-    def test_phase4_resume_allows_code_audit_drift_unless_strict(self):
+    def test_document_runner_resume_allows_code_audit_drift_unless_strict(self):
         metrics_payload = {
             f"{family}_at_{cutoff}": 1.0
             for family in ("recall", "f1", "ndcg")
@@ -409,9 +409,9 @@ class ResumeSourceDriftTests(unittest.TestCase):
                 resume_run=None,
                 backend_artifact=[],
             )
-            with patch.object(phase4_runner, "code_audit", return_value=initial_audit):
+            with patch.object(document_runner, "code_audit", return_value=initial_audit):
                 with self.assertRaises(KeyboardInterrupt):
-                    phase4_runner.execute_phase4(
+                    document_runner.execute_document_run(
                         args_init,
                         selected_query_ids=["Q1"],
                         task_factory=interrupt_task,
@@ -482,11 +482,11 @@ class ResumeSourceDriftTests(unittest.TestCase):
 
             # Strict mode rejects code_audit drift.
             with (
-                patch.object(phase4_runner, "code_audit", return_value=drifted_audit),
+                patch.object(document_runner, "code_audit", return_value=drifted_audit),
                 patch.dict(os.environ, {"DCI_STRICT_SOURCE_CHECK": "1"}),
             ):
                 with self.assertRaises(ResultIntegrityError):
-                    phase4_runner.execute_phase4(
+                    document_runner.execute_document_run(
                         args_resume,
                         selected_query_ids=["Q1"],
                         inspect_eval_fn=evaluate,
@@ -496,12 +496,12 @@ class ResumeSourceDriftTests(unittest.TestCase):
             # Non-strict mode still rejects changed max_concurrency.
             args_bad_conc = argparse.Namespace(**{**vars(args_resume), "max_concurrency": 2})
             with (
-                patch.object(phase4_runner, "code_audit", return_value=drifted_audit),
+                patch.object(document_runner, "code_audit", return_value=drifted_audit),
                 patch.dict(os.environ, {}, clear=False),
             ):
                 os.environ.pop("DCI_STRICT_SOURCE_CHECK", None)
                 with self.assertRaises(ResultIntegrityError):
-                    phase4_runner.execute_phase4(
+                    document_runner.execute_document_run(
                         args_bad_conc,
                         selected_query_ids=["Q1"],
                         inspect_eval_fn=evaluate,
@@ -510,13 +510,13 @@ class ResumeSourceDriftTests(unittest.TestCase):
 
             # Default mode warns and completes resume cleanly when only code_audit changed.
             with (
-                patch.object(phase4_runner, "code_audit", return_value=drifted_audit),
+                patch.object(document_runner, "code_audit", return_value=drifted_audit),
                 patch.dict(os.environ, {}, clear=False),
             ):
                 os.environ.pop("DCI_STRICT_SOURCE_CHECK", None)
                 stderr = io.StringIO()
                 with redirect_stderr(stderr):
-                    execution = phase4_runner.execute_phase4(
+                    execution = document_runner.execute_document_run(
                         args_resume,
                         selected_query_ids=["Q1"],
                         inspect_eval_fn=evaluate,

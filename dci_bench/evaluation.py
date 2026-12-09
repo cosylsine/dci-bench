@@ -54,9 +54,11 @@ class DCIBench:
         preflight_concurrency: int = 4,
         runtime_config: str | Path | None = None,
         bridge_port: int | None = None,
+        max_queries: int | None = None,
     ) -> dict[str, Any]:
         query_batch_size = _validate_optional_positive_int(query_batch_size, "query_batch_size")
         doc_batch_size = _validate_optional_positive_int(doc_batch_size, "doc_batch_size")
+        max_queries = _validate_optional_positive_int(max_queries, "max_queries")
         models_arg = [model] if isinstance(model, str) else list(model)
         model_specs = resolve_model_specs(models_arg, backend_manifest=backend_manifest)
         plan = build_execution_plan(
@@ -67,6 +69,7 @@ class DCIBench:
             output_root=output_folder,
             data_root=self.data_root,
             force=force,
+            max_queries=max_queries,
         )
         if not execute:
             return plan
@@ -84,4 +87,5 @@ class DCIBench:
             prices=prices,
             runtime_config=runtime_config,
             bridge_port=bridge_port,
+            max_queries=max_queries,
         )

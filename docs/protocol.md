@@ -21,7 +21,7 @@ context and cumulative token limits; native APIs require an equivalent transport
 adapter before they can use this runner.
 
 Generation settings come from `inspect_generation_kwargs`, shared by evaluation
-and `harness_pilot_warmup.py --backend-manifest <path>`. The manifest supplies the
+and `warmup_serving.py --backend-manifest <path>`. The manifest supplies the
 endpoint and model identity; conflicting CLI values are rejected. The warmup
 records the manifest hash and probes automatic tool choice, named read and final
 responses with tools disabled. It is a serving probe, not an end-to-end benchmark

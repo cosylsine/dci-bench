@@ -394,7 +394,7 @@ def _remaining_pi_timeout_seconds() -> float | None:
 
 @solver
 def pi_dci_solver(
-    output_dir: str = "results/phase3",
+    output_dir: str = "results/runs",
     bridge_port: int = 13131,
     include_task_dir: bool = True,
     bridge_port_pool: BridgePortPool | None = None,
@@ -579,7 +579,7 @@ def mteb_llm_retrieval_single(
     query_id: str | None = "Q25",
     workspace_root: str = "data/workspaces",
     metadata_root: str = "data/metadata",
-    output_dir: str = "results/phase3",
+    output_dir: str = "results/runs",
     metric_ks: Sequence[int] | None = None,
     task_instruction: str | None = None,
     agent_runtime: VerifiedRuntime | None = None,
@@ -637,7 +637,7 @@ def mteb_llm_retrieval(
     all_queries: bool = False,
     workspace_root: str = "data/workspaces",
     metadata_root: str = "data/metadata",
-    output_dir: str = "results/phase4",
+    output_dir: str = "results/runs",
     metric_ks: Sequence[int] | None = None,
     bridge_port: int = 13131,
     max_concurrency: int = 1,
@@ -647,7 +647,7 @@ def mteb_llm_retrieval(
 ) -> Task:
     """Build one Inspect task containing the complete selected query batch.
 
-    Unlike :func:`mteb_llm_retrieval_single`, this Phase 4 constructor has no
+    Unlike :func:`mteb_llm_retrieval_single`, this batch constructor has no
     default query.  Callers must provide explicit ``query_ids`` or set
     ``all_queries=True``.  Selection and qrels validation happen before the
     returned Task can be passed to ``inspect_ai.eval``.

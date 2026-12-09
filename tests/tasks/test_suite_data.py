@@ -7,17 +7,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from dci_bench.data.benchmark_v2 import (
+from dci_bench.data.suite import (
     DEFAULT_SEED,
     FULL_CAPACITY,
     LITE_CAPACITY,
     SamplingShortageError,
-    audit_benchmark_v2,
+    audit_suite,
     assert_global_group_leakage,
     assert_no_group_leakage,
     build_sampling_manifest,
     load_benchmark_config,
-    prepare_benchmark_v2,
+    prepare_suite,
     sample_query_ids,
     sample_global_query_splits,
     sample_query_splits,
@@ -29,7 +29,7 @@ from dci_bench.data.benchmark_v2 import (
 from dci_bench.data.document_pools import load_document_pool_manifest, verify_document_pool_suite
 
 
-class BenchmarkV2SamplingTests(unittest.TestCase):
+class SuiteSamplingTests(unittest.TestCase):
     def setUp(self):
         self.rows = [{"query_id": f"q{i:03d}"} for i in range(100)]
 
@@ -127,7 +127,7 @@ class BenchmarkV2SamplingTests(unittest.TestCase):
             )
 
 
-class BenchmarkV2PoolTests(unittest.TestCase):
+class SuitePoolTests(unittest.TestCase):
     def test_nested_full_and_lite_retain_qrels(self):
         ranking = [f"d{i:04d}" for i in range(1200)]
         qrels = {"d0000": 1, "d0999": 2, "d1100": 1}
@@ -154,7 +154,7 @@ class BenchmarkV2PoolTests(unittest.TestCase):
         self.assertTrue(result["audit"]["full_excluded"])
 
 
-class BenchmarkV2ManifestTests(unittest.TestCase):
+class SuiteManifestTests(unittest.TestCase):
     def test_manifest_records_identity(self):
         manifest = build_sampling_manifest(
             {"encyclopedia_en": {"status": "ready", "splits": {"dev": ["q1"], "test": [], "smoke": ["q1"]}}},
@@ -187,7 +187,7 @@ class BenchmarkV2ManifestTests(unittest.TestCase):
                 self.assertEqual(candidate["role"], "preferred_native")
 
 
-class BenchmarkV2PrepareAuditTests(unittest.TestCase):
+class SuitePrepareAuditTests(unittest.TestCase):
     @staticmethod
     def _write_json(path: Path, value):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -372,9 +372,9 @@ class BenchmarkV2PrepareAuditTests(unittest.TestCase):
             (root / "fixture-source/source/workspaces/fixture/corpus").rename(inline)
             (pool / "shared_corpus.json").unlink()
             output = root / "benchmark-v2"
-            manifest = prepare_benchmark_v2(output_dir=output, config_path=config, catalog_path=catalog)
+            manifest = prepare_suite(output_dir=output, config_path=config, catalog_path=catalog)
             self.assertEqual(manifest["tasks"]["encyclopedia_en"]["status"], "ready")
-            self.assertEqual(audit_benchmark_v2(output)["ready_tasks"], ["encyclopedia_en"])
+            self.assertEqual(audit_suite(output)["ready_tasks"], ["encyclopedia_en"])
             for tier in ("lite", "full"):
                 tier_root = output / "tasks/encyclopedia_en" / tier
                 marker = json.loads((tier_root / "shared_corpus.json").read_text())
@@ -389,7 +389,7 @@ class BenchmarkV2PrepareAuditTests(unittest.TestCase):
                 return original_stat(path, *args, **kwargs)
 
             with patch.object(Path, "stat", new=reject_document_stat):
-                self.assertEqual(audit_benchmark_v2(output)["ready_tasks"], ["encyclopedia_en"])
+                self.assertEqual(audit_suite(output)["ready_tasks"], ["encyclopedia_en"])
 
     def test_audit_rejects_over_limit_query_in_resealed_suite(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -407,8 +407,8 @@ class BenchmarkV2PrepareAuditTests(unittest.TestCase):
                 originals["q002"] = {f"original-{i:06d}": 1 for i in range(1, 12)}
                 self._write_json(metadata / "original_qrels.json", originals)
             output = root / "suite"
-            manifest = prepare_benchmark_v2(output_dir=output, config_path=config_path, catalog_path=catalog)
-            self.assertEqual(audit_benchmark_v2(output)["ready_tasks"], ["encyclopedia_en"])
+            manifest = prepare_suite(output_dir=output, config_path=config_path, catalog_path=catalog)
+            self.assertEqual(audit_suite(output)["ready_tasks"], ["encyclopedia_en"])
             config["query_eligibility"] = policy
             self._write_json(output / "config.json", config)
             manifest["query_eligibility"] = policy
@@ -416,7 +416,7 @@ class BenchmarkV2PrepareAuditTests(unittest.TestCase):
             for name in ("manifest.json", "benchmark-manifest.json"):
                 self._write_json(output / name, manifest)
             with self.assertRaisesRegex(ValueError, "q002 has 11 positives"):
-                audit_benchmark_v2(output)
+                audit_suite(output)
 
     def test_inline_source_requires_real_directory_and_rejects_bad_marker(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -441,7 +441,7 @@ class BenchmarkV2PrepareAuditTests(unittest.TestCase):
             root = Path(temporary)
             catalog_path, config_path = self._build_source_fixture(root)
             output = root / "benchmark-v2"
-            manifest = prepare_benchmark_v2(
+            manifest = prepare_suite(
                 output_dir=output,
                 config_path=config_path,
                 catalog_path=catalog_path,
@@ -463,7 +463,7 @@ class BenchmarkV2PrepareAuditTests(unittest.TestCase):
             self.assertNotIn("q001", set(task["query_ids"]["dev"]) | set(task["query_ids"]["test"]))
             self.assertEqual(task["pools"]["lite"]["suite"], "tasks/encyclopedia_en/lite")
             self.assertEqual(task["pools"]["full"]["suite"], "tasks/encyclopedia_en/full")
-            self.assertEqual(audit_benchmark_v2(output)["ready_for_formal"], False)
+            self.assertEqual(audit_suite(output)["ready_for_formal"], False)
 
             full_metadata = output / "tasks" / "encyclopedia_en" / "full" / "metadata" / "encyclopedia_en"
             candidate_path = full_metadata / "candidate_pools.json"
@@ -510,7 +510,7 @@ class BenchmarkV2PrepareAuditTests(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaises(ValueError):
-                audit_benchmark_v2(output)
+                audit_suite(output)
 
 
 if __name__ == "__main__":

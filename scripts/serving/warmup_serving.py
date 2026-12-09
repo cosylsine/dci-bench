@@ -20,6 +20,7 @@ import threading
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
 
 
@@ -34,7 +35,15 @@ SCHEMA_VERSION = "dci-harness-pilot-warmup-v2"
 DEFAULT_ROUNDS = 2
 RESPONSE_CAPTURE_MAX_BYTES = 16384
 SHAPES = ("auto_tool", "named_read", "tools_disabled_final")
-_HTTP_OPENER = build_opener(ProxyHandler({}))
+_DIRECT_OPENER = build_opener(ProxyHandler({}))
+_PROXY_OPENER = build_opener()
+
+
+def _opener_for_url(url: str):
+    host = (urlsplit(url).hostname or "").lower()
+    if host in {"127.0.0.1", "localhost", "::1"}:
+        return _DIRECT_OPENER
+    return _PROXY_OPENER
 
 
 class WarmupError(RuntimeError):
@@ -105,12 +114,23 @@ def _contract_tool(name: str) -> dict[str, Any]:
     raise RuntimeError(f"protocol tool contract does not define {name!r}")
 
 
-def _payload(model: str, shape: str, generation: dict[str, Any]) -> dict[str, Any]:
-    common = {
+def _payload(
+    model: str,
+    shape: str,
+    generation: dict[str, Any],
+    *,
+    stream: bool = False,
+    supports_named_tool_choice: bool = True,
+    omit_parallel_tool_calls: bool = False,
+) -> dict[str, Any]:
+    common: dict[str, Any] = {
         "model": model,
         **generation,
-        "stream": False,
+        "stream": stream,
     }
+    if stream:
+        common["stream_options"] = {"include_usage": True}
+    parallel_fields = {} if omit_parallel_tool_calls else {"parallel_tool_calls": False}
     if shape == "auto_tool":
         return {
             **common,
@@ -129,7 +149,7 @@ def _payload(model: str, shape: str, generation: dict[str, Any]) -> dict[str, An
             ],
             "tools": [_contract_tool("read"), _contract_tool("bash")],
             "tool_choice": "auto",
-            "parallel_tool_calls": False,
+            **parallel_fields,
         }
     if shape == "named_read":
         return {
@@ -150,8 +170,12 @@ def _payload(model: str, shape: str, generation: dict[str, Any]) -> dict[str, An
             "tools": [
                 _contract_tool("read")
             ],
-            "tool_choice": {"type": "function", "function": {"name": "read"}},
-            "parallel_tool_calls": False,
+            "tool_choice": (
+                {"type": "function", "function": {"name": "read"}}
+                if supports_named_tool_choice
+                else "auto"
+            ),
+            **parallel_fields,
         }
     if shape == "tools_disabled_final":
         return {
@@ -302,13 +326,118 @@ def _response_details(raw: bytes, *, http_status: int) -> dict[str, Any]:
     return details
 
 
+def _accumulate_sse_completion(raw: bytes) -> dict[str, Any]:
+    """Reassemble a streaming chat-completions SSE payload into one response object."""
+    text = raw.decode("utf-8")
+    content_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    tool_calls_by_index: dict[int, dict[str, Any]] = {}
+    finish_reason: str | None = None
+    usage: dict[str, Any] | None = None
+    model_name: str | None = None
+    chunk_id: str | None = None
+    saw_chunk = False
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or not stripped.startswith("data:"):
+            continue
+        data = stripped[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            chunk = json.loads(data)
+        except json.JSONDecodeError as exc:
+            raise WarmupError(
+                "response_structure",
+                "chat completion SSE chunk is not JSON",
+                details=_response_details(raw, http_status=200),
+            ) from exc
+        if not isinstance(chunk, dict):
+            raise WarmupError(
+                "response_structure",
+                "chat completion SSE chunk is not a JSON object",
+                details=_response_details(raw, http_status=200),
+            )
+        saw_chunk = True
+        if isinstance(chunk.get("id"), str):
+            chunk_id = chunk["id"]
+        if isinstance(chunk.get("model"), str):
+            model_name = chunk["model"]
+        if isinstance(chunk.get("usage"), dict):
+            usage = chunk["usage"]
+        choices = chunk.get("choices")
+        if not isinstance(choices, list) or not choices:
+            continue
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            continue
+        if choice.get("finish_reason") is not None:
+            finish_reason = choice["finish_reason"]
+        delta = choice.get("delta")
+        if not isinstance(delta, dict):
+            continue
+        if isinstance(delta.get("content"), str):
+            content_parts.append(delta["content"])
+        if isinstance(delta.get("reasoning_content"), str):
+            reasoning_parts.append(delta["reasoning_content"])
+        delta_calls = delta.get("tool_calls")
+        if isinstance(delta_calls, list):
+            for tc in delta_calls:
+                if not isinstance(tc, dict):
+                    continue
+                idx = tc.get("index", 0)
+                if not isinstance(idx, int):
+                    idx = 0
+                slot = tool_calls_by_index.setdefault(
+                    idx,
+                    {"id": tc.get("id") or f"call_{idx}", "type": "function", "function": {"name": "", "arguments": ""}},
+                )
+                if isinstance(tc.get("id"), str) and tc["id"]:
+                    slot["id"] = tc["id"]
+                fn = tc.get("function")
+                if isinstance(fn, dict):
+                    if isinstance(fn.get("name"), str):
+                        slot["function"]["name"] += fn["name"]
+                    if isinstance(fn.get("arguments"), str):
+                        slot["function"]["arguments"] += fn["arguments"]
+
+    if not saw_chunk:
+        raise WarmupError(
+            "response_structure",
+            "chat completion SSE stream contained no data chunks",
+            details=_response_details(raw, http_status=200),
+        )
+    message: dict[str, Any] = {
+        "role": "assistant",
+        "content": "".join(content_parts),
+    }
+    if reasoning_parts:
+        message["reasoning_content"] = "".join(reasoning_parts)
+    if tool_calls_by_index:
+        message["tool_calls"] = [tool_calls_by_index[idx] for idx in sorted(tool_calls_by_index)]
+    assembled: dict[str, Any] = {
+        "id": chunk_id or "warmup-sse",
+        "object": "chat.completion",
+        "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+    }
+    if model_name is not None:
+        assembled["model"] = model_name
+    if usage is not None:
+        assembled["usage"] = usage
+    return assembled
+
+
 def _post(url: str, body: dict[str, Any], timeout: float, api_key: str | None,
           adapter: BackendAdapter) -> tuple[Any, bytes]:
     request = adapter.warmup_request(url, body, api_key)
+    opener = _opener_for_url(request.full_url)
+    content_type = ""
     try:
-        with _HTTP_OPENER.open(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             if response.status != 200:
                 raise WarmupError("http_error", f"chat completion returned HTTP {response.status}")
+            content_type = (response.headers.get("Content-Type") or "").lower()
             raw = response.read(8 * 1024 * 1024 + 1)
     except HTTPError as exc:
         details: dict[str, Any] = {"http_status": exc.code}
@@ -325,6 +454,9 @@ def _post(url: str, body: dict[str, Any], timeout: float, api_key: str | None,
     if len(raw) > 8 * 1024 * 1024:
         raise WarmupError("response_structure", "chat completion response is too large",
                           details=_response_details(raw, http_status=200))
+    if "text/event-stream" in content_type or (body.get("stream") and raw.lstrip().startswith(b"data:")):
+        payload = _accumulate_sse_completion(raw)
+        return payload, json.dumps(payload, ensure_ascii=False).encode("utf-8")
     try:
         payload = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -367,9 +499,22 @@ def _run_batch(
     api_key: str | None,
     generation: dict[str, Any],
     adapter: BackendAdapter,
+    stream: bool = False,
+    supports_named_tool_choice: bool = True,
+    omit_parallel_tool_calls: bool = False,
 ) -> dict[str, Any]:
     started = time.monotonic()
-    bodies = [_payload(model, shape, generation) for _ in range(concurrency)]
+    bodies = [
+        _payload(
+            model,
+            shape,
+            generation,
+            stream=stream,
+            supports_named_tool_choice=supports_named_tool_choice,
+            omit_parallel_tool_calls=omit_parallel_tool_calls,
+        )
+        for _ in range(concurrency)
+    ]
     results: list[tuple[dict[str, int], float] | None] = [None] * concurrency
     errors: list[WarmupError] = []
     stop = threading.Event()
@@ -452,6 +597,12 @@ def run_warmup(
     generation = inspect_generation_kwargs(backend)
     generation.update(generation.pop("extra_body", {}))
     generation.pop("parallel_tool_calls", None)
+    gen_cfg = (backend or {}).get("generation_config") or {}
+    omit_parallel_tool_calls = (
+        "parallel_tool_calls" in gen_cfg and gen_cfg["parallel_tool_calls"] is None
+    )
+    stream = bool((backend or {}).get("stream", False))
+    supports_named_tool_choice = bool((backend or {}).get("supports_named_tool_choice", True))
     started_wall = datetime.now(timezone.utc)
     started = time.monotonic()
     deadline = started + deadline_seconds
@@ -472,6 +623,9 @@ def run_warmup(
                     api_key=api_key,
                     generation=generation,
                     adapter=adapter,
+                    stream=stream,
+                    supports_named_tool_choice=supports_named_tool_choice,
+                    omit_parallel_tool_calls=omit_parallel_tool_calls,
                 )
             except WarmupError as exc:
                 exc.batches = list(batches)

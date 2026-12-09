@@ -93,7 +93,7 @@ DRY_RUN=0 bash scripts/serving/launch_llm_5090.sh --model qwen4-35b-a3b --servin
 DRY_RUN=0 bash scripts/serving/launch_llm_5090.sh --model minicpm5-15b-a2.5b --serving-smoke-only
 ```
 
-Each command creates a new run directory and checks all four GPUs, server startup, automatic/named tool calls, and a response with tools disabled. For full Test evaluation, replace `--serving-smoke-only` with `--full`; that mode also runs the existing data, sandbox, and model-harness checks before evaluation.
+Each command creates a new run directory and checks all four GPUs, server startup, automatic/named tool calls, and a response with tools disabled. For full Test evaluation, replace `--serving-smoke-only` with `--test-split` (or `--split test`); that mode also runs the existing data, sandbox, and model-harness checks before evaluation.
 
 The launcher prints a message before building `backend.json`: when source LFS digests are unavailable, it reads every local weight shard to calculate SHA-256. The failed December 5 runs spent about 14.5 minutes here for Qwen4 and 3.9 minutes for MiniCPM5, before vLLM started. First-use kernel compilation can also take several minutes. Follow the printed `server.log` path after the server-start message, and require `Serving smoke passed; benchmark not executed.` before treating a serving check as successful.
 
@@ -102,3 +102,40 @@ CPU validation passed for both environments: model configuration, local tokenize
 Environment setup evidence, package locks, source hashes, and CPU checks are under `results/environment-validation/qwen4-minicpm5-20261204-84rbc_u8/`; `summary.json` records the final validation status. GPU serving on 4 x RTX 5090 is a separate validation step performed with the commands above.
 
 The December 5 compatibility repair additionally checks the actual launcher-to-server argument flow without loading weights, including explicit overrides and unchanged Gemma4/Qwen3 defaults. Its CPU validation evidence is under `results/environment-validation/serving-fix-20261205-5bf13li2/`. The repaired presets still require GPU serving validation on the allocated 4 x RTX 5090 node.
+
+---
+
+## 5. Remote API Models (OpenAI / Qwen / DeepSeek)
+
+Remote vendor APIs (and OpenAI-compatible relays) are registered in a gitignored local configuration file `configs/api/local.json` (override path via `DCI_API_CONFIG`), modeled after `configs/api/local.example.json`:
+
+1. **Create and lock down `configs/api/local.json`**:
+
+   ```bash
+   cp configs/api/local.example.json configs/api/local.json
+   chmod 600 configs/api/local.json
+   ```
+
+   Edit `endpoints` (`base_url`, `api_key`, optional `proxy`: `null` to inherit env, `"none"` for direct connection, or a proxy URL) and `models` (`endpoint`, `provider` in `openai`/`dashscope`/`deepseek`, `model_name`, `thinking_effort`, `context_length` defaulting to `131072`, optional `api_mode` `"responses"` or `"chat"` for OpenAI—auto-selecting `"responses"` on `api.openai.com` with reasoning enabled). API keys remain strictly inside `configs/api/local.json` and are never written into `backend.json`, `run-manifest.json`, or `results/runs/`.
+
+2. **Verify a newly configured API model** (lightweight 1-round warmup + 1-sample Frozen sandbox harness probe):
+
+   ```bash
+   conda activate dci-bench
+   python scripts/serving/check_api_model.py --model deepseek-reasoner --dry-run
+   python scripts/serving/check_api_model.py --model deepseek-reasoner
+   ```
+
+3. **Run cell-by-cell evaluation and aggregate reports** (`--concurrency` supports `1`, `2`, `4`, `8`, `16`; `--prices` is optional):
+
+   ```bash
+   export DCI_DATA_ROOT=/path/to/dci_bench_v1
+   python -m dci_bench --list-models
+   python -m dci_bench --model deepseek-reasoner --tasks scientific_zh --split smoke --concurrency 1 --execute
+   python -m dci_bench --model gpt-6-luna --tasks scientific_zh --split test --tiers lite --max-queries 5 --concurrency 4 --execute
+   python -m dci_bench --model gpt-5 --split test --concurrency 4 --execute
+   python -m dci_bench --status --split test
+   python -m dci_bench --report --split test --report-dir results/reports/current
+   ```
+
+   Passing `--max-queries N` (or `--limit N`) for `api_llm` models isolates output under `results/runs/_debug/<model>/...` without writing official cells, prints per-query output/token stats plus extrapolated `test` token/cost projections, and accepts optional `--prices <price_quote.json>` for CNY cost calculation.

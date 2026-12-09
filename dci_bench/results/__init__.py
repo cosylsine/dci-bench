@@ -1,4 +1,4 @@
-"""Versioned, backend-independent Phase 4 result protocol.
+"""Versioned, backend-independent document evaluation result protocol.
 
 The result protocol deliberately has no dependency on Inspect, Pi, SGLang, or
 the dataset loader.  A runner can therefore adapt its native sample object to

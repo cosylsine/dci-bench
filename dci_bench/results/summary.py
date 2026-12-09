@@ -13,7 +13,7 @@ import math
 import random
 from statistics import mean
 
-from dci_bench.data.benchmark_v2 import TASK_IDS
+from dci_bench.data.suite import TASK_IDS
 
 TIERS = {'lite': 200, 'full': 1000}
 METRICS = ('recall_at_10', 'precision_at_10', 'f1_at_10', 'ndcg_at_10', 'r_precision', 'oracle_k_f1')

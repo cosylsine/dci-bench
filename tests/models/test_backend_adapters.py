@@ -68,17 +68,17 @@ class BackendAdapterTest(unittest.TestCase):
         self.assertNotIn('extra_body', generation)
         self.assertEqual(generation['max_tokens'], 1024)
 
-    def test_phase4_and_legacy_batch_use_registered_provider_without_overrides(self):
+    def test_document_runner_and_legacy_batch_use_registered_provider_without_overrides(self):
         import argparse
         import importlib.util
         from types import SimpleNamespace
         from dci_bench.backends.manifest import write_json_atomic
         from dci_bench.protocol.contracts import BENCHMARK_CONTRACT_VERSION
-        from dci_bench.results.phase4_runner import execute_phase4
+        from dci_bench.results.document_runner import execute_document_run
         from dci_bench.results.protocol import sample_directory_name
 
         script = Path(__file__).resolve().parents[2] / 'scripts' / 'eval' / 'run_task.py'
-        spec = importlib.util.spec_from_file_location('run_task_phase4', script)
+        spec = importlib.util.spec_from_file_location('run_task', script)
         assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -170,7 +170,7 @@ class BackendAdapterTest(unittest.TestCase):
                 )
                 return [SimpleNamespace(location=str(log_path), samples=[sample])]
 
-            execution = execute_phase4(args, selected_query_ids=['Q1'], inspect_eval_fn=evaluate,
+            execution = execute_document_run(args, selected_query_ids=['Q1'], inspect_eval_fn=evaluate,
                                        task_factory=lambda **kw: kw)
             self.assertEqual(execution.exit_code, 0)
             cli = module.parse_args(['--task', args.task, '--model-key', args.model_key, '--query-ids', 'Q1'])
@@ -180,7 +180,7 @@ class BackendAdapterTest(unittest.TestCase):
             self.assertNotIn('responses_api', kwargs['model_args'])
 
     def test_warmup_uses_adapter_url_auth_body_and_response(self):
-        from scripts.serving.harness_pilot_warmup import run_warmup
+        from scripts.serving.warmup_serving import run_warmup
 
         requests = []
 

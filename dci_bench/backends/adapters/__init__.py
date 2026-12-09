@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from urllib.request import Request
 
 from .openai_chat import OpenAIChatAdapter
+from .openai_responses import OpenAIResponsesAdapter
 
 
 class BackendAdapter(Protocol):
@@ -26,7 +27,10 @@ class BackendAdapter(Protocol):
     def normalize_warmup_response(self, payload: Any) -> Any: ...
 
 
-ADAPTERS: dict[str, BackendAdapter] = {"openai-chat-completions": OpenAIChatAdapter()}
+ADAPTERS: dict[str, BackendAdapter] = {
+    "openai-chat-completions": OpenAIChatAdapter(),
+    "openai-responses": OpenAIResponsesAdapter(),
+}
 
 
 def get_backend_adapter(backend: Mapping[str, Any] | None = None) -> BackendAdapter:

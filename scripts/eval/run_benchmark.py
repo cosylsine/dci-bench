@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from dci_bench.results.benchmark_v2 import (
+from dci_bench.results.summary import (
     TIERS,
     PriceQuote,
     fingerprint,
@@ -56,15 +56,15 @@ def _ensure_document_pool_profile() -> None:
     os.environ.setdefault('DCI_PROTOCOL_PROFILE', 'document-pool-v2-lite')
 
 
-def _phase4_runner_module():
+def _document_runner_module():
     previous_profile = os.environ.get('DCI_PROTOCOL_PROFILE')
     _ensure_document_pool_profile()
     try:
-        from dci_bench.results import phase4_runner
+        from dci_bench.results import document_runner
     finally:
         if previous_profile is None:
             os.environ.pop('DCI_PROTOCOL_PROFILE', None)
-    return phase4_runner
+    return document_runner
 
 
 def _load_backend_manifest(path: Path) -> dict:
@@ -79,11 +79,11 @@ def _load_backend_manifest(path: Path) -> dict:
 
 
 def runtime_identity_payload(agent_runtime):
-    return _phase4_runner_module().runtime_identity_payload(agent_runtime)
+    return _document_runner_module().runtime_identity_payload(agent_runtime)
 
 
 def verify_runtime_config(config_path):
-    return _phase4_runner_module().verify_runtime_config(config_path)
+    return _document_runner_module().verify_runtime_config(config_path)
 
 
 def canonical_execution_policy() -> dict:
@@ -171,24 +171,36 @@ def build_plan(suite: Path, *, split: str, concurrency: int,
                execution_policy: Mapping | None = None,
                token_budget: int | None = None,
                tasks: str | Sequence[str] | None = None,
-               model_key: str | None = None) -> dict:
-    from dci_bench.data.benchmark_v2 import audit_benchmark_v2
+               model_key: str | None = None,
+               tiers: Sequence[str] | None = None,
+               max_queries: int | None = None) -> dict:
+    from dci_bench.data.suite import audit_suite
     selected_tasks = get_tasks(tasks)
+    if tiers is None:
+        selected_tiers = tuple(TIERS)
+    else:
+        selected_tiers = tuple(dict.fromkeys(tiers))
+        if not selected_tiers or any(t not in TIERS for t in selected_tiers):
+            raise ValueError(f'tiers must be a subset of {tuple(TIERS)}')
+    if max_queries is not None and (
+        isinstance(max_queries, bool) or not isinstance(max_queries, int) or max_queries < 1
+    ):
+        raise ValueError('--max-queries must be a positive integer')
     if model_key is not None and not re.fullmatch(r'[A-Za-z0-9._-]+', model_key):
         raise ValueError('model key must contain only letters, digits, dots, underscores or hyphens')
     if tasks is None:
-        audit_benchmark_v2(suite)
+        audit_suite(suite)
     else:
-        audit_benchmark_v2(suite, task_ids=selected_tasks)
+        audit_suite(suite, task_ids=selected_tasks)
     selection = json.loads((suite / 'benchmark-manifest.json').read_text())
-    if split not in ('smoke', 'dev', 'test') or concurrency not in (4, 8, 16):
-        raise ValueError('split must be smoke/dev/test and concurrency must be 4/8/16')
+    if split not in ('smoke', 'dev', 'test') or concurrency not in (1, 2, 4, 8, 16):
+        raise ValueError('split must be smoke/dev/test and concurrency must be 1/2/4/8/16')
     if token_budget is not None:
         raise ValueError('--token-budget was removed for unbudgeted document evaluation')
     policy = canonical_execution_policy() if execution_policy is None else dict(execution_policy)
     if policy != canonical_execution_policy():
         raise ValueError('execution_policy differs from the canonical document-pool policy')
-    if split == 'test' and tasks is None and not selection['ready_for_formal']:
+    if split == 'test' and tasks is None and max_queries is None and set(selected_tiers) == set(TIERS) and not selection['ready_for_formal']:
         raise ValueError('formal evaluation requires all 20 tasks ready; missing cells cannot be skipped')
     blocked = [task for task in selected_tasks if selection['tasks'][task]['status'] != 'ready']
     if split == 'test' and blocked:
@@ -209,7 +221,15 @@ def build_plan(suite: Path, *, split: str, concurrency: int,
         ids = row['query_ids'][split]
         if len(ids) != {'smoke': 1, 'dev': 10, 'test': 50}[split]:
             raise ValueError(f'{task_id}: invalid {split} count')
-        for tier, capacity in TIERS.items():
+        if max_queries is not None:
+            if max_queries > len(ids):
+                raise ValueError(
+                    f'{task_id}: --max-queries {max_queries} exceeds {split} split size ({len(ids)}); '
+                    'use --split dev (10) or --split test (50)'
+                )
+            ids = ids[:max_queries]
+        for tier in selected_tiers:
+            capacity = TIERS[tier]
             pool = (suite / row['pools'][tier]['suite']).resolve()
             if not pool.is_relative_to(suite.resolve()):
                 raise ValueError('prepared pool is outside the frozen suite')
@@ -241,6 +261,7 @@ def build_plan(suite: Path, *, split: str, concurrency: int,
     if not jobs:
         raise ValueError('no runnable tasks')
     excluded_tasks = sorted(set(selection['tasks']).difference(selected_tasks))
+    tier_subset = tiers is not None and set(selected_tiers) != set(TIERS)
     plan = {'schema_version': 'dci-benchmark-v2-launch', 'split': split, 'concurrency': concurrency,
             'benchmark_contract_version': UNBUDGETED_CONTRACT_VERSION,
             'execution_policy': policy,
@@ -248,10 +269,16 @@ def build_plan(suite: Path, *, split: str, concurrency: int,
             'source_fingerprint': source_fingerprint(), 'backend_sha256': expected_backend_sha256,
             'model_key': expected_model_key,
             'mode': 'api' if backend and backend['backend']['kind'] == 'remote_api' else 'local',
-            'jobs': jobs, 'blocked_tasks': blocked, 'complete_scope': not blocked and not excluded_tasks,
+            'jobs': jobs, 'blocked_tasks': blocked,
+            'complete_scope': not blocked and not excluded_tasks and not tier_subset and max_queries is None,
             'execution_count': sum(len(job['query_ids']) for job in jobs),
             'expected_tasks': selected_tasks,
             'selected_tasks': selected_tasks, 'excluded_tasks': excluded_tasks}
+    if tier_subset:
+        plan['selected_tiers'] = list(selected_tiers)
+    if max_queries is not None:
+        plan['max_queries'] = max_queries
+        plan['debug_subset'] = True
     if runtime_record is not None:
         plan['agent_runtime'] = runtime_record
     return plan
@@ -585,9 +612,13 @@ def main(argv=None) -> int:
     parser.add_argument('--list-tasks', action='store_true', help='list task IDs without loading data or a model')
     split = parser.add_mutually_exclusive_group()
     split.add_argument('--split', choices=['smoke', 'dev', 'test'], default='smoke')
-    split.add_argument('--full', dest='split', action='store_const', const='test',
+    split.add_argument('--test-split', dest='split', action='store_const', const='test',
                        help='alias for --split test; compatible with --tasks')
-    parser.add_argument('--concurrency', type=int, choices=[4, 8, 16], default=4)
+    parser.add_argument('--tiers', nargs='+', choices=tuple(TIERS), default=None,
+                        help='candidate pool tiers to run (default: lite full)')
+    parser.add_argument('--max-queries', '--limit', dest='max_queries', type=int, default=None,
+                        help='limit each task to the first N queries for debugging')
+    parser.add_argument('--concurrency', type=int, choices=[1, 2, 4, 8, 16], default=4)
     parser.add_argument('--preflight-concurrency', type=int, choices=[1, 2, 4, 8, 16], default=4,
                         help='parallel CPU data checks (default: 4); independent of model concurrency')
     # Keep a parseable legacy flag so callers receive an actionable error rather
@@ -624,6 +655,8 @@ def main(argv=None) -> int:
         raise ValueError('calibration and fixed token-budget options were removed for unbudgeted document evaluation')
     if args.budget_cny is not None:
         raise ValueError('--budget-cny was removed; unbudgeted evaluation has no execution spending guard')
+    if args.max_queries is not None and args.max_queries < 1:
+        raise ValueError('--max-queries must be a positive integer')
     if args.wall_time_limit_hours is not None and (
             not math.isfinite(args.wall_time_limit_hours) or args.wall_time_limit_hours <= 0):
         raise ValueError('--wall-time-limit-hours must be finite and positive')
@@ -654,6 +687,10 @@ def main(argv=None) -> int:
         plan_kwargs['tasks'] = args.tasks
     if args.model_key is not None:
         plan_kwargs['model_key'] = args.model_key
+    if args.tiers is not None:
+        plan_kwargs['tiers'] = args.tiers
+    if args.max_queries is not None:
+        plan_kwargs['max_queries'] = args.max_queries
     plan = build_plan(args.suite, **plan_kwargs)
     plan['wall_time_limit_hours'] = args.wall_time_limit_hours
     if not args.execute and not args.preflight_only:
@@ -666,7 +703,7 @@ def main(argv=None) -> int:
     if args.execute and args.backend_manifest is None:
         raise ValueError('--backend-manifest required for execute')
     price = PriceQuote.from_dict(json.loads(args.prices.read_text())) if args.prices else None
-    if plan['mode'] == 'api' and args.execute and (price is None or price.model_key != plan['model_key']):
+    if plan['mode'] == 'api' and args.execute and price is not None and price.model_key != plan['model_key']:
         raise ValueError('API execution requires a matching pinned --prices quote')
     if args.execute:
         backend = _load_backend_manifest(args.backend_manifest)
@@ -697,7 +734,7 @@ def main(argv=None) -> int:
         initial_source_fingerprint = previous.get('source_fingerprint', plan['source_fingerprint'])
         if previous.get('source_fingerprint') != plan.get('source_fingerprint'):
             print(
-                '[benchmark-v2] warning: repository source changed since initial launch; continuing resume '
+                '[run_benchmark] warning: repository source changed since initial launch; continuing resume '
                 '(set DCI_STRICT_SOURCE_CHECK=1 to enforce exact source hash).',
                 file=sys.stderr,
             )
@@ -783,7 +820,7 @@ def main(argv=None) -> int:
                     raise ValueError('source changed after launch; stop before dispatching another batch')
                 if not source_drift_warned:
                     print(
-                        '[benchmark-v2] warning: repository source changed after launch; continuing '
+                        '[run_benchmark] warning: repository source changed after launch; continuing '
                         '(set DCI_STRICT_SOURCE_CHECK=1 to abort on source drift).',
                         file=sys.stderr,
                     )
@@ -823,7 +860,7 @@ def main(argv=None) -> int:
                         raise ValueError('source changed during batch; artifacts retained without suite completion')
                     if not source_drift_warned:
                         print(
-                            '[benchmark-v2] warning: repository source changed during batch; continuing '
+                            '[run_benchmark] warning: repository source changed during batch; continuing '
                             '(set DCI_STRICT_SOURCE_CHECK=1 to abort on source drift).',
                             file=sys.stderr,
                         )
@@ -869,6 +906,9 @@ def main(argv=None) -> int:
         if initial_source_fingerprint != plan['source_fingerprint']:
             summary['initial_source_fingerprint'] = initial_source_fingerprint
         summary.update({key: plan[key] for key in ('selected_tasks', 'excluded_tasks', 'expected_tasks', 'blocked_tasks')})
+        for optional_key in ('max_queries', 'debug_subset', 'selected_tiers'):
+            if optional_key in plan:
+                summary[optional_key] = plan[optional_key]
         if runtime_identity is not None:
             summary['agent_runtime'] = runtime_identity
         for tier in TIERS:
@@ -947,5 +987,5 @@ if __name__ == '__main__':
     try:
         raise SystemExit(main())
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-        print(f'[benchmark-v2] {error}', file=sys.stderr)
+        print(f'[run_benchmark] {error}', file=sys.stderr)
         raise SystemExit(2)

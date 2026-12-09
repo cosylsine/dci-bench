@@ -14,7 +14,7 @@ export DCI_RUNTIME_CONFIG="${DCI_RUNTIME_CONFIG:-$REPO_DIR/configs/runtime/froze
 export DCI_RUNTIME_BUNDLE="${DCI_RUNTIME_BUNDLE:-$REPO_DIR/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar}"
 
 MODEL_KEY=""
-FULL=0
+TEST_SPLIT=0
 MODE=run
 SPLIT=""
 SPLIT_SET=0
@@ -30,12 +30,12 @@ while (( $# )); do
       (( $# )) || { echo '--model requires a local LLM preset' >&2; exit 2; }
       MODEL_KEY="$1"
       shift ;;
-    --full)
-      [[ "$SPLIT_SET" == 0 ]] || { echo '--full cannot be combined with --split' >&2; exit 2; }
-      FULL=1 ;;
+    --test-split)
+      [[ "$SPLIT_SET" == 0 ]] || { echo '--test-split cannot be combined with --split' >&2; exit 2; }
+      TEST_SPLIT=1 ;;
     --split)
       (( $# )) || { echo '--split requires smoke, dev or test' >&2; exit 2; }
-      [[ "$FULL" == 0 && "$SPLIT_SET" == 0 ]] || { echo '--split cannot be repeated or combined with --full' >&2; exit 2; }
+      [[ "$TEST_SPLIT" == 0 && "$SPLIT_SET" == 0 ]] || { echo '--split cannot be repeated or combined with --test-split' >&2; exit 2; }
       case "$1" in smoke|dev|test) SPLIT="$1" ;; *) echo '--split must be smoke, dev or test' >&2; exit 2 ;; esac
       SPLIT_SET=1
       shift ;;
@@ -58,13 +58,13 @@ while (( $# )); do
       [[ "$MODE" == run ]] || { echo 'Choose one diagnostic mode' >&2; exit 2; }
       MODE="$arg" ;;
     *)
-      echo "Usage: DRY_RUN=0 bash scripts/serving/launch_llm_5090.sh --model <registered-local-llm> [--full | --split smoke|dev|test] [--tasks TASK [...]] [--run-dir DIR | --resume-run DIR] [--preflight-only|--serving-smoke-only]" >&2
+      echo "Usage: DRY_RUN=0 bash scripts/serving/launch_llm_5090.sh --model <registered-local-llm> [--test-split | --split smoke|dev|test] [--tasks TASK [...]] [--run-dir DIR | --resume-run DIR] [--preflight-only|--serving-smoke-only]" >&2
       exit 2 ;;
   esac
 done
 
 [[ -n "$MODEL_KEY" ]] || { echo '--model is required' >&2; exit 2; }
-if [[ "$FULL" == 1 ]]; then
+if [[ "$TEST_SPLIT" == 1 ]]; then
   SPLIT=test
 else
   SPLIT="${SPLIT:-smoke}"
@@ -217,7 +217,7 @@ unset VLLM_WORKER_CLS
 [[ -x "$BENCH_PY" && -x "$SERVING_PY" ]] || { echo 'Missing benchmark/serving Python environment' >&2; exit 2; }
 [[ -f "$MODEL_PATH/config.json" ]] || { echo "Missing model: $MODEL_PATH/config.json" >&2; exit 2; }
 
-runner=("$BENCH_PY" scripts/eval/run_benchmark_v2.py --suite "$SUITE" --model "$SERVED_MODEL_NAME"
+runner=("$BENCH_PY" scripts/eval/run_benchmark.py --suite "$SUITE" --model "$SERVED_MODEL_NAME"
         --concurrency "$CONCURRENCY" --bridge-port "$BRIDGE_PORT")
 runner+=("${TASK_ARGS[@]}")
 runtime_args=()
@@ -280,7 +280,7 @@ if [[ "$MODE" != --serving-smoke-only ]]; then
     DRY_RUN=0 bash scripts/runtime/prepare_frozen_runtime.sh
   fi
   if [[ -n "$RESUME_RUN" ]]; then
-    DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/eval/check_benchmark20_resume.py --run "$RUN_DIR" --suite "$SUITE" \
+    DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/eval/check_resume.py --run "$RUN_DIR" --suite "$SUITE" \
       --concurrency "$CONCURRENCY" "${runtime_args[@]}" --split "$SPLIT" --model-key "$SERVED_MODEL_NAME" \
       "${TASK_ARGS[@]}"
   fi
@@ -306,7 +306,7 @@ if [[ "$IS_QWEN_GDN" == 1 && "$VLLM_VERSION" == "0.17.0" ]]; then
   export VLLM_WORKER_CLS=dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker
 fi
 
-"${serving[@]}" "$SERVING_PY" scripts/serving/harness_pilot_runtime.py --output "$ATTEMPT_DIR/runtime.json"
+"${serving[@]}" "$SERVING_PY" scripts/serving/capture_serving_runtime.py --output "$ATTEMPT_DIR/runtime.json"
 "$BENCH_PY" - "$ATTEMPT_DIR/runtime.json" "$VLLM_PORT" "$BRIDGE_PORT" "$CONCURRENCY" <<'PY'
 import json, socket, sys
 runtime = json.load(open(sys.argv[1]))
@@ -328,7 +328,7 @@ if [[ "$IS_QWEN_GDN" == 1 ]]; then
 fi
 
 if [[ -n "$RESUME_RUN" && -f "$RUN_DIR/backend.json" ]]; then
-  DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/eval/check_benchmark20_resume.py --run "$RUN_DIR" --suite "$SUITE" \
+  DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/eval/check_resume.py --run "$RUN_DIR" --suite "$SUITE" \
     --concurrency "$CONCURRENCY" "${runtime_args[@]}" --split "$SPLIT" --model-key "$SERVED_MODEL_NAME" \
     "${TASK_ARGS[@]}" --serving-version "$VLLM_VERSION"
 else
@@ -396,7 +396,7 @@ done
 import json, sys
 assert sys.argv[2] in [row['id'] for row in json.load(open(sys.argv[1]))['data']]
 PY
-DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/serving/harness_pilot_warmup.py \
+DCI_PROTOCOL_PROFILE=document-pool-v2-lite "$BENCH_PY" scripts/serving/warmup_serving.py \
   --base-url "http://127.0.0.1:$VLLM_PORT/v1" --model "$SERVED_MODEL_NAME" \
   --output "$ATTEMPT_DIR/warmup.json" --concurrency "$CONCURRENCY" --deadline-seconds 600 --http-timeout-seconds 600 \
   --backend-manifest "$RUN_DIR/backend.json"

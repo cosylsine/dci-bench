@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Run one immutable, auditable DCI-Bench Phase 4 task evaluation."""
+"""Run one immutable, auditable DCI-Bench document task evaluation."""
 
 from __future__ import annotations
 
@@ -19,8 +19,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from dci_bench.data.registry import TASKS, get_task
 from dci_bench.backends.manifest import inspect_generation_kwargs
 from dci_bench.backends.adapters import inspect_model_kwargs
-from dci_bench.results.phase4_runner import (
-    execute_phase4,
+from dci_bench.results.document_runner import (
+    RemoteApiConnectionAborted,
+    execute_document_run,
     verify_runtime_config,
 )
 from dci_bench.scoring.retrieval import DEFAULT_METRIC_KS, normalize_metric_ks
@@ -436,9 +437,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         execution_kwargs = {"selected_query_ids": selected_ids}
         if agent_runtime is not None:
             execution_kwargs["agent_runtime"] = agent_runtime
-        execution = execute_phase4(args, **execution_kwargs)
+        execution = execute_document_run(args, **execution_kwargs)
+    except RemoteApiConnectionAborted as exc:
+        print(f"[DCI] Remote API circuit breaker aborted batch: {exc}", file=sys.stderr)
+        return 3
     except (FileNotFoundError, FileExistsError, ValueError) as exc:
-        print(f"[DCI] Phase 4 configuration/integrity failure: {exc}", file=sys.stderr)
+        print(f"[DCI] Document run configuration/integrity failure: {exc}", file=sys.stderr)
         return 2
     print(
         json.dumps(

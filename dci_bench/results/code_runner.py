@@ -17,7 +17,7 @@ from dci_bench.backends.adapters import get_backend_adapter, inspect_model_kwarg
 from dci_bench.data.code_online import CodeSample, validate_workspace
 from dci_bench.protocol.code import CODE_LABELS_VERSION, code_protocol_contract
 from dci_bench.protocol.code_runtime import code_runtime_contract, runtime_contract_sha256
-from dci_bench.results.phase4_runner import _classify_message, _inspect_limit_failure, _redact, _sample_error
+from dci_bench.results.document_runner import _classify_message, _inspect_limit_failure, _redact, _sample_error
 from dci_bench.scoring.code import load_json, score_query, score_run, snapshot_identity
 
 
@@ -94,7 +94,7 @@ def execute_code_run(
         "dci_bench/scoring/code.py", "dci_bench/data/code_online.py", "dci_bench/data/expansion_code.py",
         "dci_bench/agents/pi_agent.py", "dci_bench/agents/code_agent.py", "dci_bench/backends/manifest.py",
         "dci_bench/tasks/code_retrieval.py", "dci_bench/tasks/mteb_llm_retrieval.py",
-        "dci_bench/results/code_runner.py", "dci_bench/results/phase4_runner.py",
+        "dci_bench/results/code_runner.py", "dci_bench/results/document_runner.py",
         "scripts/eval/run_code_task.py", "pi-dci/scripts/dci-run.ts", "pi-dci/scripts/dci-runtime.ts",
     ]
     source_names.extend(path.relative_to(root).as_posix() for path in sorted(

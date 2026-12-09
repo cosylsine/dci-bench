@@ -46,10 +46,18 @@ def main(argv: list[str] | None = None) -> int:
         default=["lite", "full"],
         help="Candidate pool tiers to evaluate (default: lite full)",
     )
+    parser.add_argument(
+        "--max-queries",
+        "--limit",
+        dest="max_queries",
+        type=int,
+        default=None,
+        help="Debug mode for api_llm: evaluate only the first N queries per task without writing official cells",
+    )
     split_group = parser.add_mutually_exclusive_group()
     split_group.add_argument("--split", choices=["smoke", "dev", "test"], default="smoke")
     split_group.add_argument(
-        "--full",
+        "--test-split",
         dest="split",
         action="store_const",
         const="test",
@@ -97,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--concurrency",
         type=int,
-        choices=[4, 8, 16],
+        choices=[1, 2, 4, 8, 16],
         default=int(os.environ.get("CONCURRENCY", "4")),
     )
     parser.add_argument(
@@ -112,6 +120,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bridge-port", type=int)
 
     args = parser.parse_args(argv)
+
+    if args.max_queries is not None:
+        if args.max_queries < 1:
+            parser.error("--max-queries must be a positive integer")
+        if args.status or args.report:
+            parser.error("--max-queries cannot be used with --status or --report")
 
     if args.list_tasks or args.list_models:
         payload: dict[str, object] = {}
@@ -186,11 +200,11 @@ def main(argv: list[str] | None = None) -> int:
     ):
         if value is not None and value < 1:
             parser.error(f"{flag} must be a positive integer")
-    if args.prices and args.backend_manifest is None:
-        parser.error("--prices requires --backend-manifest")
 
     try:
         model_specs = resolve_model_specs(args.models, backend_manifest=args.backend_manifest)
+        if args.prices and any(spec.kind != "api_llm" for spec in model_specs):
+            raise ValueError("--prices is only supported for api_llm models")
         task_specs = resolve_tasks(args.tasks, data_root=args.data_root)
         tiers = list(dict.fromkeys(args.tiers))
         plan = build_execution_plan(
@@ -201,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
             output_root=args.output_root,
             data_root=args.data_root,
             force=args.force,
+            max_queries=args.max_queries,
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=os.sys.stderr)
@@ -224,6 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         prices=args.prices,
         runtime_config=args.runtime_config,
         bridge_port=args.bridge_port,
+        max_queries=args.max_queries,
     )
     return 0
 

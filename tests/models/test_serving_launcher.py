@@ -44,7 +44,7 @@ class ServingLauncherTest(unittest.TestCase):
                         serving_env=os.environ["BENCH_ENV"],
                     )):
                         exec(compile(sys.stdin.read(), "<launcher registry export>", "exec"))
-                elif sys.argv[1] == "scripts/eval/run_benchmark_v2.py":
+                elif sys.argv[1] == "scripts/eval/run_benchmark.py":
                     os.execv("/bin/bash", ["bash", "scripts/serving/serve_vllm.sh"])
                 elif sys.argv[1:3] in (
                     ["-m", "vllm.entrypoints.cli.main"],

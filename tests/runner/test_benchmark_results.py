@@ -1,9 +1,9 @@
 import copy
 import unittest
 
-from dci_bench.results.benchmark_v2 import PriceQuote, cost_gate, paired_interval, summarize, select_budget, compare_concurrency, validate_complete_report
+from dci_bench.results.summary import PriceQuote, cost_gate, paired_interval, summarize, select_budget, compare_concurrency, validate_complete_report
 from dci_bench.backends.manifest import build_api_manifest, inspect_generation_kwargs, validate_backend_manifest
-from dci_bench.data.benchmark_v2 import TASK_IDS
+from dci_bench.data.suite import TASK_IDS
 
 
 def quote():
@@ -20,7 +20,7 @@ def row(task='scientific_en', q='1', tier='lite', score=1, valid=True):
              'output_tokens': 1000, 'cache_read_tokens': 5000, 'cache_write_tokens': 1000}}
 
 
-class BenchmarkV2ResultsTest(unittest.TestCase):
+class BenchmarkResultsTest(unittest.TestCase):
     def test_cached_usage_has_no_double_charge(self):
         self.assertAlmostEqual(quote().cost(row()['usage'])['cost_cny'], .024)
 

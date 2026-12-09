@@ -1223,7 +1223,7 @@ def load_benchmark_config(path: Path | None = None) -> dict[str, Any]:
     """Load and validate the v2 scope/roster configuration."""
 
     if path is None:
-        path = Path(__file__).resolve().parents[2] / "configs" / "benchmark_v2.json"
+        path = Path(__file__).resolve().parents[2] / "configs" / "benchmark.json"
     config = _json_load(Path(path))
     if not isinstance(config, dict) or config.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("unsupported benchmark_v2 schema_version")
@@ -1884,7 +1884,7 @@ def _write_suite_json(path: Path, value: Any) -> None:
     )
 
 
-def prepare_benchmark_v2(
+def prepare_suite(
     *,
     output_dir: Path,
     config_path: Path | None = None,
@@ -2248,7 +2248,7 @@ def prepare_benchmark_v2(
     return manifest
 
 
-def audit_benchmark_v2(output_dir: Path, *, task_ids: Sequence[str] | None = None) -> dict[str, Any]:
+def audit_suite(output_dir: Path, *, task_ids: Sequence[str] | None = None) -> dict[str, Any]:
     """Audit frozen selection integrity and the requested tasks' pool metadata.
 
     The manifest, split separation and query groups always cover all 20 tasks.
@@ -2441,10 +2441,10 @@ __all__ = [
     "assess_source_eligibility",
     "assert_no_group_leakage",
     "assert_global_group_leakage",
-    "audit_benchmark_v2",
+    "audit_suite",
     "build_sampling_manifest",
     "load_benchmark_config",
-    "prepare_benchmark_v2",
+    "prepare_suite",
     "register_sampling_strategy",
     "sample_query_ids",
     "sample_global_query_splits",

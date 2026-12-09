@@ -1,4 +1,4 @@
-"""Public model/task selection, CLI dispatch, and benchmark_v2 runner contracts."""
+"""Public model/task selection, CLI dispatch, and benchmark runner contracts."""
 from contextlib import redirect_stdout
 from copy import deepcopy
 import io
@@ -9,8 +9,8 @@ import unittest
 from unittest.mock import patch
 
 from dci_bench import DCIBench, cli, get_tasks
-from dci_bench.data.benchmark_v2 import TASK_IDS, _manifest_sha256, audit_benchmark_v2, prepare_benchmark_v2
-from scripts.eval import run_benchmark_v2 as runner
+from dci_bench.data.suite import TASK_IDS, _manifest_sha256, audit_suite, prepare_suite
+from scripts.eval import run_benchmark as runner
 
 
 class EvaluationInterfaceTests(unittest.TestCase):
@@ -34,13 +34,18 @@ class EvaluationInterfaceTests(unittest.TestCase):
 
     def test_default_is_a_plan_without_calling_execute(self):
         with patch.object(cli, "execute_plan") as exec_mock, redirect_stdout(io.StringIO()) as out:
-            code = cli.main(["--model", "Qwen3.8-27B", "--tasks", "scientific_zh", "--tasks", "enterprise_zh", "--full"])
+            code = cli.main(["--model", "Qwen3.8-27B", "--tasks", "scientific_zh", "--tasks", "enterprise_zh", "--test-split"])
         self.assertEqual(code, 0)
         exec_mock.assert_not_called()
         plan = json.loads(out.getvalue())
         self.assertEqual(plan["split"], "test")
         self.assertEqual(plan["models"], ["Qwen3.8-27B"])
         self.assertEqual(plan["tasks"], ["enterprise_zh", "scientific_zh"])
+
+    def test_legacy_full_flag_is_rejected(self):
+        with self.assertRaises(SystemExit) as ctx, redirect_stdout(io.StringIO()):
+            cli.main(["--model", "Qwen3.8-27B", "--tasks", "scientific_zh", "--full"])
+        self.assertNotEqual(ctx.exception.code, 0)
 
     def test_python_api_returns_plan_or_executes(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,7 +105,7 @@ class TaskSelectionPlanTests(unittest.TestCase):
             root = Path(temporary)
             self.make_suite(root)
             for split, count in (("smoke", 1), ("dev", 10), ("test", 50)):
-                with self.subTest(split=split), patch("dci_bench.data.benchmark_v2.audit_benchmark_v2") as audit:
+                with self.subTest(split=split), patch("dci_bench.data.suite.audit_suite") as audit:
                     plan = runner.build_plan(
                         root,
                         split=split,
@@ -116,7 +121,7 @@ class TaskSelectionPlanTests(unittest.TestCase):
 
     def test_resuming_with_changed_tasks_rejects_original_plan(self):
         with tempfile.TemporaryDirectory() as temporary, \
-                patch("dci_bench.data.benchmark_v2.audit_benchmark_v2"), \
+                patch("dci_bench.data.suite.audit_suite"), \
                 patch.object(runner, "verify_runtime_config", return_value=None), \
                 patch.object(runner, "runtime_identity_payload", return_value=None), \
                 patch.object(runner, "run_data_preflight") as preflight:
@@ -135,14 +140,14 @@ class TaskSelectionPlanTests(unittest.TestCase):
 
 class SelectedPoolAuditTests(unittest.TestCase):
     def test_subset_audit_checks_global_manifest_but_requires_only_selected_pool_files(self):
-        from tests.tasks.test_benchmark_v2_data import BenchmarkV2PrepareAuditTests
+        from tests.tasks.test_suite_data import SuitePrepareAuditTests
 
-        fixture = BenchmarkV2PrepareAuditTests()
+        fixture = SuitePrepareAuditTests()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             catalog, config = fixture._build_source_fixture(root)
             suite = root / "suite"
-            manifest = prepare_benchmark_v2(output_dir=suite, config_path=config, catalog_path=catalog)
+            manifest = prepare_suite(output_dir=suite, config_path=config, catalog_path=catalog)
             unselected = deepcopy(manifest["tasks"]["encyclopedia_en"])
             for tier in ("lite", "full"):
                 unselected["pools"][tier]["suite"] = f"tasks/scientific_en/{tier}"
@@ -150,7 +155,7 @@ class SelectedPoolAuditTests(unittest.TestCase):
             manifest["overall_sha256"] = _manifest_sha256(manifest)
             for name in ("manifest.json", "benchmark-manifest.json"):
                 (suite / name).write_text(json.dumps(manifest))
-            report = audit_benchmark_v2(suite, task_ids=["encyclopedia_en"])
+            report = audit_suite(suite, task_ids=["encyclopedia_en"])
             self.assertEqual(report["audited_tasks"], ["encyclopedia_en"])
             with self.assertRaises(FileNotFoundError):
-                audit_benchmark_v2(suite)
+                audit_suite(suite)

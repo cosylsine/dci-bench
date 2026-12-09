@@ -34,13 +34,17 @@ class OpenAIChatAdapter:
         if policy.get("mode") == "not_supported":
             if body:
                 raise ValueError("non-reasoning models must not send thinking parameters")
+        elif policy.get("mode") == "native_enabled":
+            pass
         elif policy.get("mode") in {"disabled", "enabled"}:
             if not body:
                 raise ValueError(
                     f"{policy.get('mode')} thinking requires the provider's extra_body parameters"
                 )
         else:
-            raise ValueError("thinking_policy.mode must be not_supported, disabled, or enabled")
+            raise ValueError(
+                "thinking_policy.mode must be not_supported, disabled, enabled, or native_enabled"
+            )
         reserved = {"model", "messages", "tools", "tool_choice", "stream", "temperature", "seed",
                     "max_tokens", "max_completion_tokens", "n", "top_p", "stop", "parallel_tool_calls"}
         if reserved.intersection(body):
@@ -49,11 +53,18 @@ class OpenAIChatAdapter:
         return deepcopy(body)
 
     def generation_kwargs(self, generation: Mapping[str, Any], thinking: dict) -> dict:
-        kwargs: dict[str, Any] = {
-            "temperature": generation["temperature"],
-            "seed": generation["seed"],
-            "parallel_tool_calls": generation.get("parallel_tool_calls", False),
-        }
+        kwargs: dict[str, Any] = {}
+        if generation.get("temperature") is not None:
+            kwargs["temperature"] = generation["temperature"]
+        if generation.get("seed") is not None:
+            kwargs["seed"] = generation["seed"]
+        parallel_tool_calls = (
+            generation.get("parallel_tool_calls")
+            if "parallel_tool_calls" in generation
+            else False
+        )
+        if parallel_tool_calls is not None:
+            kwargs["parallel_tool_calls"] = parallel_tool_calls
         if generation.get("top_p") is not None:
             kwargs["top_p"] = generation["top_p"]
         if generation.get("presence_penalty") is not None:
@@ -73,8 +84,18 @@ class OpenAIChatAdapter:
 
     def inspect_kwargs(self, backend: Mapping[str, Any], model: Mapping[str, Any], *,
                        api_key: str, disable_retries: bool) -> dict:
-        model_args = {"api_key": api_key, "responses_api": False}
-        if disable_retries:
+        model_args: dict[str, Any] = {"api_key": api_key, "responses_api": False}
+        if backend.get("stream"):
+            model_args["stream"] = True
+        http_max_retries = backend.get("http_max_retries")
+        if (
+            backend.get("kind") == "remote_api"
+            and isinstance(http_max_retries, int)
+            and not isinstance(http_max_retries, bool)
+            and http_max_retries > 0
+        ):
+            model_args["max_retries"] = http_max_retries
+        elif disable_retries:
             model_args["max_retries"] = 0
         return {
             "model": model.get("inspect_model") or

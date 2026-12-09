@@ -4,7 +4,7 @@
 
 ## Python：provider 与服务协议
 
-`dci_bench/backends/adapters/` 负责模型路由、认证、provider 参数和预热通信。`phase4_runner`、`run_task` 和 `code_runner` 通过 `inspect_model_kwargs` 获取调用接线，不再拼接 `openai-api/...` 或设置 `responses_api`。
+`dci_bench/backends/adapters/` 负责模型路由、认证、provider 参数和预热通信。`document_runner`、`run_task` 和 `code_runner` 通过 `inspect_model_kwargs` 获取调用接线，不再拼接 `openai-api/...` 或设置 `responses_api`。
 
 `backend.adapter` 选择适配实现；省略时使用现有 Chat Completions 实现。模型身份、服务端版本、生成配置仍由 backend manifest 记录并校验摘要。`build_api_manifest` 支持 `adapter` 和 `transport_version`；本地 manifest 构造器也支持 `adapter` 和显式 `thinking_policy`，非推理模型可声明 `not_supported` 而不发送 chat-template 参数。
 

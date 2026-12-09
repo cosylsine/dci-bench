@@ -97,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
         options = run_task.parse_args(runner_argv)
         if options.prepare:
             raise ValueError("pool preflight cannot prepare or rebuild source data")
-        from dci_bench.results.phase4_runner import (
+        from dci_bench.results.document_runner import (
             data_audit,
             runtime_identity_payload,
             verify_runtime_config,
@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         samples = _make_samples(args.task, options.query_ids, args.metadata_root,
                                 args.workspace_root, all_queries=options.all_queries)
         # Validate the data/contract through the same publication schema used by
-        # execute_phase4, before allocating a model server or making model calls.
+        # execute_document_run, before allocating a model server or making model calls.
         code = {"agent_runtime": runtime_identity} if runtime_identity is not None else None
         build_run_manifest(
             run_id='data-preflight', model_key=options.model_key, task=args.task,

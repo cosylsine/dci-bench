@@ -315,6 +315,12 @@ def register_model(spec: ModelSpec) -> None:
     _rebuild_alias_index()
 
 
+def _api_specs() -> dict[str, ModelSpec]:
+    from dci_bench.models.api_config import load_api_model_specs
+
+    return load_api_model_specs()
+
+
 def get_model(name: str, *, backend_manifest: str | Path | None = None) -> ModelSpec:
     """Resolve a model by canonical name or case-insensitive alias.
 
@@ -324,9 +330,14 @@ def get_model(name: str, *, backend_manifest: str | Path | None = None) -> Model
     if not isinstance(name, str) or not name.strip():
         raise ValueError("Model name must be a non-empty string")
     key = name.strip()
-    canonical = _ALIAS_INDEX.get(key.casefold())
+    folded = key.casefold()
+    canonical = _ALIAS_INDEX.get(folded)
     if canonical is not None:
         return MODELS[canonical]
+    api_specs = _api_specs()
+    for spec in api_specs.values():
+        if spec.name.casefold() == folded or any(alias.casefold() == folded for alias in spec.aliases):
+            return spec
     if backend_manifest is not None:
         return ModelSpec(
             name=key,
@@ -335,12 +346,12 @@ def get_model(name: str, *, backend_manifest: str | Path | None = None) -> Model
             python_env=DEFAULT_BENCH_PYTHON,
             defaults={"backend_manifest": str(Path(backend_manifest).resolve())},
         )
-    available = ", ".join(MODELS)
+    available = ", ".join((*MODELS, *api_specs))
     raise ValueError(f"Unknown model {name!r}; available models: {available}")
 
 
 def list_models(*, kind: str | None = None) -> list[ModelSpec]:
-    specs = list(MODELS.values())
+    specs = [*MODELS.values(), *_api_specs().values()]
     if kind is not None:
         if kind not in MODEL_KINDS:
             raise ValueError(f"Unknown model kind {kind!r}")

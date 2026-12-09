@@ -97,6 +97,8 @@ _ALLOWED_UNBUDGETED_GENERATION_KEYS = frozenset(
 
 def _resolved_generation_config(
     generation_config: Mapping[str, Any] | None = None,
+    *,
+    unbudgeted: bool = False,
 ) -> dict[str, Any]:
     """Return the contract generation config, rejecting backend drift.
 
@@ -109,6 +111,8 @@ def _resolved_generation_config(
     """
 
     expected = deepcopy(GENERATION_CONFIG)
+    if unbudgeted:
+        expected["max_tokens"] = None
     if generation_config is None:
         return expected
     if not isinstance(generation_config, Mapping):
@@ -118,7 +122,8 @@ def _resolved_generation_config(
     except (TypeError, ValueError) as exc:
         raise ValueError("backend generation_config is not JSON-compatible") from exc
 
-    if MAX_MODEL_OUTPUT_TOKENS is not None:
+    is_unbudgeted = unbudgeted or MAX_MODEL_OUTPUT_TOKENS is None
+    if not is_unbudgeted:
         same = json.dumps(
             dict(generation_config), sort_keys=True, separators=(",", ":")
         ) == json.dumps(expected, sort_keys=True, separators=(",", ":"))
@@ -142,19 +147,23 @@ def _resolved_generation_config(
                 )
             resolved["max_tokens"] = None
         elif key == "temperature":
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value > 2:
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value > 2
+            ):
                 raise ValueError("backend generation_config.temperature must be between 0 and 2")
             resolved["temperature"] = value
         elif key == "seed":
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value < 0
+            ):
                 raise ValueError("backend generation_config.seed must be a non-negative integer")
             resolved["seed"] = value
         elif key in {"enable_thinking", "preserve_thinking"}:
             if not isinstance(value, bool):
                 raise ValueError(f"backend generation_config.{key} must be a boolean")
             resolved[key] = value
-        elif key == "parallel_tool_calls" and value is not None:
-            if not isinstance(value, bool):
+        elif key == "parallel_tool_calls":
+            if value is not None and not isinstance(value, bool):
                 raise ValueError("backend generation_config.parallel_tool_calls must be a boolean")
             resolved["parallel_tool_calls"] = value
         elif key == "top_p" and value is not None:
@@ -186,6 +195,8 @@ def _resolved_generation_config(
 
 def resolve_generation_config(
     backend: Mapping[str, Any] | None = None,
+    *,
+    unbudgeted: bool = False,
 ) -> dict[str, Any]:
     """Resolve and validate generation settings used by Inspect.
 
@@ -198,12 +209,15 @@ def resolve_generation_config(
     section = {} if backend is None else backend
     if not isinstance(section, Mapping):
         raise ValueError("backend generation settings must be an object")
-    generation_config = _resolved_generation_config(section.get("generation_config"))
+    generation_config = _resolved_generation_config(
+        section.get("generation_config"), unbudgeted=unbudgeted
+    )
+    expected_max_output = None if unbudgeted else MAX_MODEL_OUTPUT_TOKENS
     recorded_max = section.get("max_model_output_tokens")
     if recorded_max is not None and (
         isinstance(recorded_max, bool)
         or not isinstance(recorded_max, int)
-        or recorded_max != MAX_MODEL_OUTPUT_TOKENS
+        or recorded_max != expected_max_output
     ):
         raise ValueError(
             "backend max_model_output_tokens disagrees with the shared protocol contract"
@@ -211,7 +225,7 @@ def resolve_generation_config(
     thinking_body = get_backend_adapter(section).thinking_body(section, generation_config)
     return {
         "generation_config": generation_config,
-        "max_model_output_tokens": MAX_MODEL_OUTPUT_TOKENS,
+        "max_model_output_tokens": expected_max_output,
         "thinking_extra_body": deepcopy(thinking_body),
     }
 
@@ -441,34 +455,88 @@ def build_vllm_manifest(
     return payload
 
 
-def build_api_manifest(*, model_key: str, served_model_name: str, provider: str,
-                       revision: str, base_url: str, thinking_policy: dict[str, Any],
-                       context_length: int = 65536, adapter: str = "openai-chat-completions",
-                       transport_version: str = "openai-compatible-chat-v1") -> dict[str, Any]:
+def build_api_manifest(
+    *,
+    model_key: str,
+    served_model_name: str,
+    provider: str,
+    revision: str,
+    base_url: str,
+    thinking_policy: dict[str, Any],
+    context_length: int = 131072,
+    adapter: str = "openai-chat-completions",
+    transport_version: str = "openai-compatible-chat-v1",
+    generation_config: Mapping[str, Any] | None = None,
+    stream: bool = False,
+    retry_policy: str | None = None,
+    max_retries: int | None = None,
+    supports_named_tool_choice: bool | None = None,
+    unbudgeted: bool = False,
+) -> dict[str, Any]:
     """Pin a remote model identity without fabricating a local weight receipt."""
     if not provider.strip() or not revision.strip():
         raise ValueError("remote API requires provider and pinned model revision")
+    if isinstance(context_length, bool) or not isinstance(context_length, int) or context_length < 1:
+        raise ValueError("remote API context_length must be a positive integer")
+    if max_retries is not None and (isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0):
+        raise ValueError("remote API max_retries must be a non-negative integer")
+    resolved_gen = (
+        _resolved_generation_config(generation_config, unbudgeted=unbudgeted)
+        if generation_config is not None or unbudgeted
+        else deepcopy(GENERATION_CONFIG)
+    )
+    resolved_max_output = None if unbudgeted else MAX_MODEL_OUTPUT_TOKENS
+    backend_section: dict[str, Any] = {
+        "kind": "remote_api",
+        "version": transport_version,
+        "adapter": adapter,
+        "openai_service": provider,
+        "base_url": sanitize_base_url(base_url),
+        "tool_call_parser": "provider_native",
+        "sampling_backend": "provider",
+        "tensor_parallel_size": None,
+        "context_length": context_length,
+        "dtype": None,
+        "generation_config": resolved_gen,
+        "thinking_policy": deepcopy(thinking_policy),
+        "max_model_output_tokens": resolved_max_output,
+    }
+    if stream:
+        backend_section["stream"] = True
+    if max_retries is not None:
+        backend_section["http_max_retries"] = max_retries
+    if supports_named_tool_choice is not None:
+        backend_section["supports_named_tool_choice"] = supports_named_tool_choice
+    capabilities_section: dict[str, Any] = {
+        "usage_tokens_required": True,
+        "provider_cost_available": False,
+        "retry_policy": retry_policy or "no_implicit_retries",
+        "rate_limit_policy": "configured_concurrency",
+    }
+    if max_retries is not None:
+        capabilities_section["max_retries"] = max_retries
     payload = {
         "schema_version": BACKEND_MANIFEST_SCHEMA_VERSION,
-        "model": {"model_key": model_key, "served_model_name": served_model_name,
-                  "identity_kind": "provider_revision", "provider": provider, "revision": revision},
-        "backend": {"kind": "remote_api", "version": transport_version, "adapter": adapter,
-                    "openai_service": provider, "base_url": sanitize_base_url(base_url),
-                    "tool_call_parser": "provider_native", "sampling_backend": "provider",
-                    "tensor_parallel_size": None, "context_length": context_length, "dtype": None,
-                    "generation_config": deepcopy(GENERATION_CONFIG),
-                    "thinking_policy": deepcopy(thinking_policy),
-                    "max_model_output_tokens": MAX_MODEL_OUTPUT_TOKENS},
-        "capabilities": {"usage_tokens_required": True, "provider_cost_available": False,
-                         "retry_policy": "no_implicit_retries", "rate_limit_policy": "configured_concurrency"},
+        "model": {
+            "model_key": model_key,
+            "served_model_name": served_model_name,
+            "identity_kind": "provider_revision",
+            "provider": provider,
+            "revision": revision,
+        },
+        "backend": backend_section,
+        "capabilities": capabilities_section,
     }
     payload["manifest_sha256"] = _canonical_sha256(payload)
-    validate_backend_manifest(payload)
+    validate_backend_manifest(payload, unbudgeted=unbudgeted)
     return payload
 
 
 def validate_backend_manifest(
-    payload: dict[str, Any], *, generation_contract: Mapping[str, Any] | None = None,
+    payload: dict[str, Any],
+    *,
+    generation_contract: Mapping[str, Any] | None = None,
+    unbudgeted: bool = False,
 ) -> None:
     if payload.get("schema_version") != BACKEND_MANIFEST_SCHEMA_VERSION:
         raise ValueError(f"unsupported backend manifest schema: {payload.get('schema_version')!r}")
@@ -527,8 +595,16 @@ def validate_backend_manifest(
         raise ValueError("backend enable_prefix_caching must be a boolean")
     if "mamba_cache_mode" in backend and backend["mamba_cache_mode"] not in ("none", "align", "all"):
         raise ValueError("backend mamba_cache_mode must be none, align or all")
+    if "stream" in backend and not isinstance(backend["stream"], bool):
+        raise ValueError("backend stream must be a boolean")
+    if "supports_named_tool_choice" in backend and not isinstance(backend["supports_named_tool_choice"], bool):
+        raise ValueError("backend supports_named_tool_choice must be a boolean")
+    if "http_max_retries" in backend:
+        retries = backend["http_max_retries"]
+        if isinstance(retries, bool) or not isinstance(retries, int) or retries < 0:
+            raise ValueError("backend http_max_retries must be a non-negative integer")
     if generation_contract is None:
-        resolve_generation_config(backend)
+        resolve_generation_config(backend, unbudgeted=unbudgeted)
     else:
         # An independent track can pin its own generation authority. The
         # default document path still resolves the existing process profile.

@@ -12,6 +12,7 @@ import hashlib
 import importlib
 import json
 from pathlib import Path, PurePosixPath
+import re
 import runpy
 import sys
 import tarfile
@@ -87,7 +88,30 @@ def activate(directory):
     if inspect_ai.__version__ != record['inspect_version']:
         raise ValueError('Inspect package differs from prepared tools')
     openai = importlib.import_module('inspect_ai.model._openai')
+    openai_provider = importlib.import_module('inspect_ai.model._providers.openai')
     bridge_completions = importlib.import_module('inspect_ai.agent._bridge.completions')
+    if not getattr(openai.is_gpt_5_model, '_dci_gpt6_patched', False):
+        orig_is_gpt_5_model = openai.is_gpt_5_model
+
+        def _dci_is_gpt_5_model(model_name: str) -> bool:
+            return orig_is_gpt_5_model(model_name) or bool(
+                re.search(r'gpt-(?:[5-9]|\d{2,})(?:\b|[-.])', model_name.lower())
+            )
+
+        _dci_is_gpt_5_model._dci_gpt6_patched = True
+        openai.is_gpt_5_model = _dci_is_gpt_5_model
+        openai_provider.is_gpt_5_model = _dci_is_gpt_5_model
+
+    if not getattr(openai_provider.OpenAIAPI.is_gpt_5_plus, '_dci_gpt6_patched', False):
+        orig_is_gpt_5_plus = openai_provider.OpenAIAPI.is_gpt_5_plus
+
+        def _dci_is_gpt_5_plus(self) -> bool:
+            return orig_is_gpt_5_plus(self) or bool(
+                re.search(r'gpt-(?:[6-9]|\d{2,})(?:\b|[-.])', self.model_family().lower())
+            )
+
+        _dci_is_gpt_5_plus._dci_gpt6_patched = True
+        openai_provider.OpenAIAPI.is_gpt_5_plus = _dci_is_gpt_5_plus
     original_finish_reason = openai.openai_finish_reason
     original_chat_choices = openai.openai_chat_choices
 
@@ -119,6 +143,39 @@ def activate(directory):
     openai.openai_finish_reason = bridge_finish_reason
     openai.openai_chat_choices = bridge_chat_choices
     bridge_completions.openai_chat_choices = bridge_chat_choices
+    openai_compat = importlib.import_module('inspect_ai.model._providers.openai_compatible')
+    if not getattr(openai_compat.OpenAICompatibleAPI._generate_completion, '_dci_stream_patched', False):
+        original_generate_completion = openai_compat.OpenAICompatibleAPI._generate_completion
+
+        async def _dci_generate_completion(self, request, config):
+            if self.stream or self.should_stream(config):
+                request = dict(request)
+                request.setdefault('stream_options', {'include_usage': True})
+            return await original_generate_completion(self, request, config)
+
+        _dci_generate_completion._dci_stream_patched = True
+        openai_compat.OpenAICompatibleAPI._generate_completion = _dci_generate_completion
+
+    if not getattr(openai.model_output_from_openai, '_dci_usage_patched', False):
+        original_model_output_from_openai = openai.model_output_from_openai
+
+        def _dci_model_output_from_openai(completion, choices):
+            output = original_model_output_from_openai(completion, choices)
+            usage = getattr(completion, 'usage', None)
+            if usage is not None and output.usage is not None and output.usage.input_tokens_cache_read is None:
+                cached = getattr(usage, 'prompt_cache_hit_tokens', None)
+                if cached is None:
+                    extra = getattr(usage, 'model_extra', None)
+                    if isinstance(extra, dict):
+                        cached = extra.get('prompt_cache_hit_tokens')
+                if isinstance(cached, int) and not isinstance(cached, bool) and 0 <= cached <= usage.prompt_tokens:
+                    output.usage.input_tokens_cache_read = cached
+                    output.usage.input_tokens = usage.prompt_tokens - cached
+            return output
+
+        _dci_model_output_from_openai._dci_usage_patched = True
+        openai.model_output_from_openai = _dci_model_output_from_openai
+        openai_compat.model_output_from_openai = _dci_model_output_from_openai
     cli = importlib.import_module('inspect_ai.util._sandbox._cli')
     old_cli, old_dir = cli.SANDBOX_CLI, cli.SANDBOX_TOOLS_DIR
     new_cli = str(directory / 'inspect-sandbox-tools')

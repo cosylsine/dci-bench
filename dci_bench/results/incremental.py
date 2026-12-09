@@ -1,4 +1,4 @@
-"""Query-level publication hooks for the v2 Phase 4 runner.
+"""Query-level publication hooks for the document runner.
 
 Inspect owns one eager hook instance for the lifetime of a process.  The
 active publication callback therefore lives in a :class:`ContextVar`, so a
@@ -31,7 +31,7 @@ class IncrementalPublication:
     """State scoped to one ``inspect_eval_fn`` invocation."""
 
     expected_query_ids: frozenset[str]
-    publish: Callable[[str, Any], dict[str, Any]]
+    publish: Callable[[str, Any], dict[str, Any] | None]
     published: dict[str, dict[str, Any]] = field(default_factory=dict)
     errors: list[tuple[str, Exception]] = field(default_factory=list)
 
@@ -40,7 +40,9 @@ class IncrementalPublication:
             raise ValueError(f"Inspect sample id is not pending: {query_id}")
         if query_id in self.published:
             raise ValueError(f"Inspect sample was published more than once: {query_id}")
-        self.published[query_id] = self.publish(query_id, sample)
+        result = self.publish(query_id, sample)
+        if result is not None:
+            self.published[query_id] = result
 
     def record_error(self, query_id: str, error: Exception) -> None:
         self.errors.append((query_id, error))
@@ -58,7 +60,7 @@ _ACTIVE_PUBLICATION: ContextVar[IncrementalPublication | None] = ContextVar(
 
 @hooks(
     name="dci-bench incremental query publication",
-    description="Publishes v2 Phase 4 query results as Inspect samples finish.",
+    description="Publishes document runner query results as Inspect samples finish.",
 )
 class IncrementalPublicationHook(Hooks):
     """Bridge Inspect's sample-end event to the active runner context."""
@@ -83,7 +85,7 @@ class IncrementalPublicationHook(Hooks):
 def incremental_publication(
     *,
     expected_query_ids: Sequence[str],
-    publish: Callable[[str, Any], dict[str, Any]],
+    publish: Callable[[str, Any], dict[str, Any] | None],
 ) -> Iterator[IncrementalPublication]:
     """Install one publication callback for the dynamic scope of an eval."""
 

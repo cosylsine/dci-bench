@@ -70,14 +70,14 @@ cleared during container restart, import the same bundle once again; this needs
 no registry connection. The manager reports lock failures and does not silently
 switch cache locations or repair published entries.
 
-## Run through the current task or v2 entrypoint
+## Run through the current task or benchmark entrypoint
 
-Add `--runtime-config` to `scripts/run_task.py`, `scripts/run_document_pool.py`,
-or `scripts/run_benchmark_v2.py`. Use a new output directory for Frozen runs.
+Add `--runtime-config` to `scripts/eval/run_task.py`, `scripts/eval/run_document_pool.py`,
+or `scripts/eval/run_benchmark.py`. Use a new output directory for Frozen runs.
 For example, with an already running model service:
 
 ```bash
-python scripts/run_benchmark_v2.py --suite /path/to/frozen-suite --split smoke \
+python scripts/eval/run_benchmark.py --suite /path/to/frozen-suite --split smoke \
   --backend-manifest /path/to/backend.json \
   --runtime-config configs/runtime/frozen-debian13.json \
   --output /path/to/new-frozen-smoke --execute
@@ -89,7 +89,7 @@ an optional cold-cache bundle through `DCI_RUNTIME_BUNDLE`:
 ```bash
 DCI_RUNTIME_CONFIG="$PWD/configs/runtime/frozen-debian13.json" \
 DCI_RUNTIME_BUNDLE="$PWD/results/frozen-runtime/20261111-xaDmpt/release-v2/rootfs.tar" \
-  bash scripts/launch_benchmark20_qwen38_5090.sh --preflight-only
+  bash scripts/serving/launch_llm_5090.sh --model Qwen3.8-27B --preflight-only
 ```
 
 The launcher checks or prepares host `/usr/bin/bwrap` first (Frozen mode does not
@@ -97,10 +97,10 @@ require host ripgrep), then verifies the runtime and exercises the actual sandbo
 and synthetic Inspect bridge before model loading. Its default dry-run does not
 install dependencies or unpack a bundle and does not start a model.
 The historical `run_pool_smoke.sh` re-executes an immutable source bundle and
-explicitly rejects Frozen settings; use the current task/v2 entrypoints instead.
+explicitly rejects Frozen settings; use the current task/benchmark entrypoints instead.
 Do not patch historical sealed bundles to add this feature.
 
-`run_benchmark_v2.py --preflight-only` remains a data preflight. It does not replace
+`run_benchmark.py --preflight-only` remains a data preflight. It does not replace
 `check_frozen_runtime.py` or the synthetic bridge acceptance. Existing `read`
 receipt rules still apply: Bash reading a document does not create a receipt.
 

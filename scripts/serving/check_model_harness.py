@@ -50,7 +50,7 @@ def run_probe(args: argparse.Namespace) -> dict:
     from dci_bench.backends.manifest import inspect_generation_kwargs, load_backend_manifest
     from dci_bench.data.document_runtime import WorkspacePrefetcher, workspace_prefetch_config
     from dci_bench.results.protocol import sha256_file
-    from dci_bench.results.phase4_runner import inspect_usage
+    from dci_bench.results.document_runner import inspect_usage
     from dci_bench.runtime import verify_runtime
     from dci_bench.tasks.mteb_llm_retrieval import (
         BridgePortPool, pi_dci_solver, workspace_prefetch_lifecycle,

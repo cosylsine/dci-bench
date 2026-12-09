@@ -99,7 +99,7 @@ class FrozenRuntimeFixture(unittest.TestCase):
         self.assertEqual(json.loads(managers[0].ready_path.read_text())["schema_version"], "dci-rootfs-ready-v1")
 
     def test_evaluation_rechecks_tools_even_with_a_valid_warm_cache(self) -> None:
-        from dci_bench.results.phase4_runner import verify_runtime_config
+        from dci_bench.results.document_runner import verify_runtime_config
 
         prepared = self._manager().prepare(bundle=self.bundle)
         with patch.object(RuntimeManager, "_probe_tool_version", side_effect=self._probe) as probe:
@@ -118,7 +118,7 @@ class FrozenRuntimeFixture(unittest.TestCase):
                 verify_runtime_config(self.config_path)
 
     def test_evaluation_rejects_missing_host_bwrap_with_a_valid_warm_cache(self) -> None:
-        from dci_bench.results.phase4_runner import verify_runtime_config
+        from dci_bench.results.document_runner import verify_runtime_config
 
         self._manager().prepare(bundle=self.bundle)
         with patch("dci_bench.runtime.manager.os.access", return_value=False):

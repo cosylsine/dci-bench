@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_RESULTS_ROOT = ROOT / "results" / "runs"
 DEFAULT_REPORT_DIR = ROOT / "results" / "reports" / "current"
 CELL_SCHEMA_VERSION = "dci-cell-result-v1"
+SPLIT_QUERY_COUNTS: dict[str, int] = {"smoke": 1, "dev": 10, "test": 50}
 
 
 def validate_selection(models: Sequence[ModelSpec], tasks: Sequence[DocumentTask]) -> None:
@@ -265,11 +266,27 @@ def build_execution_plan(
     output_root: str | Path = DEFAULT_RESULTS_ROOT,
     data_root: str | Path = DEFAULT_DATA_ROOT,
     force: bool = False,
+    max_queries: int | None = None,
 ) -> dict[str, Any]:
     validate_selection(models, tasks)
+    max_queries = _validate_optional_positive_int(max_queries, "max_queries")
+    if split not in SPLIT_QUERY_COUNTS:
+        raise ValueError(f"Unknown split {split!r}; expected {tuple(SPLIT_QUERY_COUNTS)}")
     for tier in tiers:
         if tier not in TIERS:
             raise ValueError(f"Unknown tier {tier!r}; expected {tuple(TIERS)}")
+    if max_queries is not None:
+        non_api = [spec.name for spec in models if spec.kind != "api_llm"]
+        if non_api:
+            raise ValueError(
+                f"--max-queries is only supported for api_llm models, got: {', '.join(non_api)}"
+            )
+        split_limit = SPLIT_QUERY_COUNTS[split]
+        if max_queries > split_limit:
+            raise ValueError(
+                f"--max-queries {max_queries} exceeds --split {split} size ({split_limit}); "
+                "use --split dev (10) or --split test (50)"
+            )
     resolved_output = Path(output_root).resolve()
     resolved_data = Path(data_root).resolve()
 
@@ -277,22 +294,36 @@ def build_execution_plan(
     for spec in models:
         for task in tasks:
             for tier in tiers:
-                cdir = cell_dir(resolved_output, spec.name, split, task.name, tier)
-                complete = is_cell_complete(cdir)
-                action = "run" if (force or not complete) else "skip"
-                jobs.append(
-                    {
-                        "model": spec.name,
-                        "model_kind": spec.kind,
-                        "task_id": task.name,
-                        "tier": tier,
-                        "split": split,
-                        "cell_dir": str(cdir),
-                        "complete": complete,
-                        "action": action,
-                    }
-                )
-    return {
+                if max_queries is not None:
+                    jobs.append(
+                        {
+                            "model": spec.name,
+                            "model_kind": spec.kind,
+                            "task_id": task.name,
+                            "tier": tier,
+                            "split": split,
+                            "cell_dir": None,
+                            "complete": False,
+                            "action": "run",
+                        }
+                    )
+                else:
+                    cdir = cell_dir(resolved_output, spec.name, split, task.name, tier)
+                    complete = is_cell_complete(cdir)
+                    action = "run" if (force or not complete) else "skip"
+                    jobs.append(
+                        {
+                            "model": spec.name,
+                            "model_kind": spec.kind,
+                            "task_id": task.name,
+                            "tier": tier,
+                            "split": split,
+                            "cell_dir": str(cdir),
+                            "complete": complete,
+                            "action": action,
+                        }
+                    )
+    plan: dict[str, Any] = {
         "schema_version": "dci-execution-plan-v1",
         "shape": f"{len(models)}x{len(tasks)}",
         "models": [spec.name for spec in models],
@@ -307,6 +338,11 @@ def build_execution_plan(
         "skipped_cells": sum(1 for j in jobs if j["action"] == "skip"),
         "jobs": jobs,
     }
+    if max_queries is not None:
+        plan["max_queries"] = max_queries
+        plan["debug_run"] = True
+        plan["writes_official_cells"] = False
+    return plan
 
 
 def _sync_llm_run_into_cells(
@@ -412,6 +448,252 @@ def _fresh_staging_dir(output_root: Path, model_name: str, split: str) -> Path:
     return base / f"{split}-{stamp}-{suffix}"
 
 
+def _fresh_debug_dir(
+    output_root: Path,
+    model_name: str,
+    split: str,
+    task_names: Sequence[str],
+    max_queries: int,
+) -> Path:
+    base = output_root / "_debug" / model_name
+    slug = _llm_staging_slug(split, task_names)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    candidate = base / f"{slug}-n{max_queries}-{stamp}"
+    if not candidate.exists():
+        return candidate
+    suffix = 1
+    while (base / f"{slug}-n{max_queries}-{stamp}-{suffix}").exists():
+        suffix += 1
+    return base / f"{slug}-n{max_queries}-{stamp}-{suffix}"
+
+
+def _build_api_debug_report(
+    *,
+    debug_dir: Path,
+    benchmark_dir: Path | None = None,
+    model_name: str,
+    split: str,
+    tasks: Sequence[str],
+    tiers: Sequence[str],
+    max_queries: int,
+) -> dict[str, Any]:
+    summary_path = (benchmark_dir or debug_dir) / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    raw_samples = summary.get("samples", [])
+    sample_rows: list[dict[str, Any]] = []
+    failure_kinds: dict[str, int] = defaultdict(int)
+    for row in raw_samples:
+        usage = row.get("usage") if isinstance(row.get("usage"), Mapping) else {}
+        metrics = row.get("metrics") if isinstance(row.get("metrics"), Mapping) else {}
+        result_path_str = row.get("result_path")
+        result_data: dict[str, Any] = {}
+        if isinstance(result_path_str, str) and Path(result_path_str).is_file():
+            result_data = json.loads(Path(result_path_str).read_text(encoding="utf-8"))
+        ranked = result_data.get("ranked_doc_ids") if isinstance(result_data.get("ranked_doc_ids"), list) else []
+        failure = row.get("failure") if row.get("failure") is not None else result_data.get("failure")
+        valid = bool(row.get("valid"))
+        if not valid:
+            kind = failure.get("kind") if isinstance(failure, Mapping) and failure.get("kind") else "invalid"
+            failure_kinds[str(kind)] += 1
+        sample_rows.append(
+            {
+                "task_id": row.get("task_id"),
+                "tier": row.get("tier"),
+                "query_id": row.get("query_id"),
+                "valid": valid,
+                "status": result_data.get("status") or ("ok" if valid else "invalid"),
+                "failure": failure,
+                "returned_k": metrics.get("returned_k", len(ranked)),
+                "ranked_doc_ids_preview": ranked[:5],
+                "f1_at_10": metrics.get("f1_at_10"),
+                "ndcg_at_10": metrics.get("ndcg_at_10"),
+                "recall_at_10": metrics.get("recall_at_10"),
+                "input_tokens": usage.get("input_tokens") if usage.get("available") else None,
+                "cache_read_tokens": usage.get("cache_read_tokens") if usage.get("available") else None,
+                "cache_write_tokens": usage.get("cache_write_tokens") if usage.get("available") else None,
+                "output_tokens": usage.get("output_tokens") if usage.get("available") else None,
+                "total_tokens": usage.get("total_tokens") if usage.get("available") else None,
+                "wall_seconds": row.get("wall_seconds"),
+                "result_path": result_path_str,
+            }
+        )
+
+    usage_available = bool(sample_rows) and all(
+        row["input_tokens"] is not None and row["output_tokens"] is not None for row in sample_rows
+    )
+    if usage_available:
+        total_input = sum(int(row["input_tokens"]) for row in sample_rows)
+        total_output = sum(int(row["output_tokens"]) for row in sample_rows)
+        total_all = sum(
+            int(row["total_tokens"])
+            if row["total_tokens"] is not None
+            else int(row["input_tokens"]) + int(row["output_tokens"])
+            for row in sample_rows
+        )
+        cache_reads = (
+            sum(int(row["cache_read_tokens"]) for row in sample_rows)
+            if all(row["cache_read_tokens"] is not None for row in sample_rows)
+            else None
+        )
+        cache_writes = (
+            sum(int(row["cache_write_tokens"]) for row in sample_rows)
+            if all(row["cache_write_tokens"] is not None for row in sample_rows)
+            else None
+        )
+        usage_totals: dict[str, Any] = {
+            "available": True,
+            "input_tokens": total_input,
+            "cache_read_tokens": cache_reads,
+            "cache_write_tokens": cache_writes,
+            "output_tokens": total_output,
+            "total_tokens": total_all,
+        }
+        count = len(sample_rows)
+        wall_values = [float(row["wall_seconds"]) for row in sample_rows if row["wall_seconds"] is not None]
+        usage_mean: dict[str, Any] = {
+            "input_tokens": total_input / count,
+            "cache_read_tokens": (cache_reads / count) if cache_reads is not None else None,
+            "output_tokens": total_output / count,
+            "total_tokens": total_all / count,
+            "wall_seconds": mean(wall_values) if wall_values else None,
+        }
+    else:
+        usage_totals = {
+            "available": False,
+            "input_tokens": None,
+            "cache_read_tokens": None,
+            "cache_write_tokens": None,
+            "output_tokens": None,
+            "total_tokens": None,
+        }
+        wall_values = [float(row["wall_seconds"]) for row in sample_rows if row["wall_seconds"] is not None]
+        usage_mean = {
+            "input_tokens": None,
+            "cache_read_tokens": None,
+            "output_tokens": None,
+            "total_tokens": None,
+            "wall_seconds": mean(wall_values) if wall_values else None,
+        }
+
+    cost_reporting = summary.get("cost_reporting") if isinstance(summary.get("cost_reporting"), Mapping) else {}
+    cost_cny = cost_reporting.get("accounted_cost_cny")
+    if cost_cny is None and isinstance(summary.get("cost_cny"), (int, float)):
+        cost_cny = summary["cost_cny"]
+    cost_info = {
+        "availability": cost_reporting.get("availability", "not_requested"),
+        "cost_cny": cost_cny,
+        "basis": summary.get("cost_basis") or [],
+        "price_quote": cost_reporting.get("price_quote"),
+    }
+
+    extrapolations: dict[str, dict[str, Any]] = {}
+    for label, target_queries in (
+        ("one_task_single_tier_50q", 50),
+        ("one_task_both_tiers_100q", 100),
+        ("all_20_tasks_both_tiers_2000q", 2000),
+    ):
+        entry: dict[str, Any] = {"queries": target_queries}
+        if usage_available and sample_rows:
+            scale = target_queries / len(sample_rows)
+            entry["input_tokens"] = round(usage_totals["input_tokens"] * scale)
+            entry["cache_read_tokens"] = (
+                round(usage_totals["cache_read_tokens"] * scale)
+                if usage_totals["cache_read_tokens"] is not None
+                else None
+            )
+            entry["output_tokens"] = round(usage_totals["output_tokens"] * scale)
+            entry["total_tokens"] = round(usage_totals["total_tokens"] * scale)
+            entry["cost_cny"] = (
+                round(float(cost_cny) * scale, 4) if isinstance(cost_cny, (int, float)) else None
+            )
+        else:
+            entry.update(
+                input_tokens=None,
+                cache_read_tokens=None,
+                output_tokens=None,
+                total_tokens=None,
+                cost_cny=None,
+            )
+        extrapolations[label] = entry
+
+    valid_count = sum(1 for row in sample_rows if row["valid"])
+    return {
+        "schema_version": "dci-api-debug-summary-v1",
+        "debug_only": True,
+        "writes_official_cells": False,
+        "model": model_name,
+        "split": split,
+        "tasks": list(tasks),
+        "tiers": list(tiers),
+        "max_queries": max_queries,
+        "output_dir": str(debug_dir),
+        "summary_path": str(summary_path),
+        "completed": len(sample_rows),
+        "valid": valid_count,
+        "invalid": len(sample_rows) - valid_count,
+        "failure_kinds": dict(sorted(failure_kinds.items())),
+        "elapsed_seconds": summary.get("elapsed_seconds"),
+        "usage_totals": usage_totals,
+        "usage_mean_per_query": usage_mean,
+        "cost": cost_info,
+        "extrapolated_test_estimates": extrapolations,
+        "samples": sample_rows,
+    }
+
+
+def _format_api_debug_summary(report: Mapping[str, Any]) -> str:
+    lines = [
+        "",
+        f"=== API Debug Summary ({report['model']} | split={report['split']} | max_queries={report['max_queries']} | tiers={','.join(report['tiers'])}) ===",
+        f"Completed: {report['completed']} | Valid: {report['valid']} | Invalid: {report['invalid']} | Elapsed: {report.get('elapsed_seconds')}s",
+    ]
+    for row in report.get("samples", []):
+        metric_str = (
+            f"F1@10={row['f1_at_10']:.4f} nDCG@10={row['ndcg_at_10']:.4f} k={row['returned_k']}"
+            if row.get("f1_at_10") is not None and row.get("ndcg_at_10") is not None
+            else f"k={row.get('returned_k')}"
+        )
+        tok_str = (
+            f"in={row['input_tokens']} (cache={row['cache_read_tokens']}) out={row['output_tokens']} total={row['total_tokens']}"
+            if row.get("input_tokens") is not None
+            else "usage=unavailable"
+        )
+        err_str = ""
+        if not row.get("valid") and isinstance(row.get("failure"), Mapping):
+            err_str = f" failure={row['failure'].get('kind')}:{row['failure'].get('message')}"
+        lines.append(
+            f"  - [{row['task_id']}/{row['tier']}/{row['query_id']}] valid={row['valid']} {metric_str} | {tok_str} | wall={row.get('wall_seconds')}s{err_str}"
+        )
+    totals = report.get("usage_totals", {})
+    means = report.get("usage_mean_per_query", {})
+    if totals.get("available"):
+        lines.append(
+            f"Usage totals: input={totals['input_tokens']} (cache_read={totals['cache_read_tokens']}, cache_write={totals['cache_write_tokens']}), "
+            f"output={totals['output_tokens']}, total={totals['total_tokens']}"
+        )
+        lines.append(
+            f"Per-query mean: input={means['input_tokens']:.1f}, output={means['output_tokens']:.1f}, total={means['total_tokens']:.1f}"
+        )
+    else:
+        lines.append("Usage totals: unavailable")
+    cost = report.get("cost", {})
+    if cost.get("cost_cny") is not None:
+        lines.append(f"Cost ({cost.get('availability')}): {cost['cost_cny']:.4f} CNY")
+    else:
+        lines.append(f"Cost ({cost.get('availability')}): pass --prices <price_quote.json> to compute CNY cost")
+    ext = report.get("extrapolated_test_estimates", {})
+    if totals.get("available") and ext:
+        lines.append("Extrapolated test-split estimates (linear from debug sample mean):")
+        for label in ("one_task_single_tier_50q", "one_task_both_tiers_100q", "all_20_tasks_both_tiers_2000q"):
+            item = ext.get(label, {})
+            c_txt = f", ~{item['cost_cny']:.2f} CNY" if item.get("cost_cny") is not None else ""
+            lines.append(
+                f"  * {label}: ~{item.get('input_tokens')} in / ~{item.get('output_tokens')} out / ~{item.get('total_tokens')} total{c_txt}"
+            )
+    lines.append(f"Debug summary written to: {Path(report['output_dir']) / 'debug-summary.json'}")
+    return "\n".join(lines)
+
+
 def _resolve_llm_staging_dir(
     *,
     output_root: Path,
@@ -431,7 +713,7 @@ def _resolve_llm_staging_dir(
     if not candidate.exists():
         return candidate, False
 
-    split_dir = (candidate / split) if local_llm else candidate
+    split_dir = candidate / split
     if (split_dir / "_COMPLETE").is_file():
         return _fresh_staging_dir(output_root, model_name, split), False
 
@@ -457,21 +739,22 @@ def _resolve_llm_staging_dir(
             return candidate, True
         return _fresh_staging_dir(output_root, model_name, split), False
 
-    if local_llm:
-        backend_path = candidate / "backend.json"
-        if backend_path.is_file():
-            try:
-                backend = json.loads(backend_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                return _fresh_staging_dir(output_root, model_name, split), False
-            compatible = (
-                isinstance(backend, dict)
-                and backend.get("model", {}).get("model_key") == model_name
-                and backend.get("backend", {}).get("max_num_seqs") == concurrency
-            )
-            if compatible:
-                return candidate, True
+    backend_path = candidate / "backend.json"
+    if backend_path.is_file():
+        try:
+            backend = json.loads(backend_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
             return _fresh_staging_dir(output_root, model_name, split), False
+        compatible = (
+            isinstance(backend, dict)
+            and backend.get("model", {}).get("model_key") == model_name
+        )
+        if local_llm:
+            compatible = compatible and backend.get("backend", {}).get("max_num_seqs") == concurrency
+        if compatible:
+            return candidate, True
+        return _fresh_staging_dir(output_root, model_name, split), False
+    if local_llm:
         return candidate, True
 
     return _fresh_staging_dir(output_root, model_name, split), False
@@ -492,10 +775,16 @@ def execute_plan(
     prices: str | Path | None = None,
     runtime_config: str | Path | None = None,
     bridge_port: int | None = None,
+    max_queries: int | None = None,
 ) -> dict[str, Any]:
     """Execute all pending cells in the validated plan."""
     query_batch_size = _validate_optional_positive_int(query_batch_size, "query_batch_size")
     doc_batch_size = _validate_optional_positive_int(doc_batch_size, "doc_batch_size")
+    plan_max_queries = plan.get("max_queries")
+    effective_max_queries = _validate_optional_positive_int(
+        max_queries if max_queries is not None else plan_max_queries,
+        "max_queries",
+    )
     data_root = Path(plan["data_root"])
     output_root = Path(plan["output_root"])
     split = str(plan["split"])
@@ -504,6 +793,7 @@ def execute_plan(
     task_map = {t.name: t for t in tasks}
 
     executed: list[dict[str, Any]] = []
+    debug_reports: list[dict[str, Any]] = []
     for spec in models:
         pending_jobs = [
             j for j in plan["jobs"] if j["model"] == spec.name and j["action"] == "run"
@@ -511,6 +801,8 @@ def execute_plan(
         if not pending_jobs:
             print(f"[skip complete] {spec.name}: all selected cells already sealed", flush=True)
             continue
+        if effective_max_queries is not None and spec.kind != "api_llm":
+            raise ValueError(f"--max-queries is only supported for api_llm models, got {spec.name!r} ({spec.kind})")
 
         pending_task_names = sorted({j["task_id"] for j in pending_jobs})
         pending_tiers = sorted({j["tier"] for j in pending_jobs}, key=lambda x: ("lite", "full").index(x))
@@ -623,23 +915,100 @@ def execute_plan(
             )
 
         elif spec.kind == "api_llm":
-            manifest = backend_manifest or spec.defaults.get("backend_manifest")
-            if manifest is None:
-                raise ValueError(f"API model {spec.name!r} requires --backend-manifest")
-            staging_root, should_resume = _resolve_llm_staging_dir(
-                output_root=output_root,
-                model_name=spec.name,
-                split=split,
-                pending_task_names=pending_task_names,
-                data_root=data_root,
-                concurrency=concurrency,
-                force=force,
-                local_llm=False,
+            from dci_bench.backends.api_preflight import (
+                DEFAULT_API_BRIDGE_PORT,
+                build_api_subprocess_env,
+                default_frozen_runtime_config,
+                prepare_frozen_sandbox_tools,
+                run_api_online_preflight,
             )
+            from dci_bench.models.api_config import resolve_api_runtime
+
+            explicit_manifest = backend_manifest or spec.defaults.get("backend_manifest")
+            if explicit_manifest is None and spec.defaults.get("source") != "api_config":
+                raise ValueError(
+                    f"API model {spec.name!r} requires --backend-manifest or registration in configs/api/local.json"
+                )
+
+            if effective_max_queries is not None:
+                staging_root = _fresh_debug_dir(
+                    output_root,
+                    spec.name,
+                    split,
+                    pending_task_names,
+                    effective_max_queries,
+                )
+                preflight_dir = output_root / "_debug" / spec.name / "_preflight"
+                should_resume = False
+            else:
+                staging_root, should_resume = _resolve_llm_staging_dir(
+                    output_root=output_root,
+                    model_name=spec.name,
+                    split=split,
+                    pending_task_names=pending_task_names,
+                    data_root=data_root,
+                    concurrency=concurrency,
+                    force=force,
+                    local_llm=False,
+                )
+                preflight_dir = staging_root / "api-preflight"
+            effective_runtime_config = default_frozen_runtime_config(runtime_config)
+            effective_bridge_port = bridge_port if bridge_port is not None else DEFAULT_API_BRIDGE_PORT
             py = spec.python_env or DEFAULT_BENCH_PYTHON
+
+            if explicit_manifest is not None:
+                manifest_path = Path(explicit_manifest).resolve()
+                api_key = None
+                proxy = None
+                effective_prices = Path(prices).resolve() if prices is not None else None
+            else:
+                api_runtime = resolve_api_runtime(
+                    spec.name, config_path=spec.defaults.get("config_path")
+                )
+                staging_root.mkdir(parents=True, exist_ok=True)
+                manifest_path = staging_root / "backend.json"
+                manifest_payload = api_runtime.build_backend_manifest()
+                if manifest_path.is_file():
+                    existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    if existing_manifest.get("manifest_sha256") != manifest_payload["manifest_sha256"]:
+                        raise ValueError(
+                            f"Existing staging backend.json at {manifest_path} differs from current API config; "
+                            "pass --force to start a fresh run."
+                        )
+                else:
+                    write_json_atomic(manifest_path, manifest_payload)
+                api_key = api_runtime.api_key
+                proxy = api_runtime.proxy
+                effective_prices = (
+                    Path(prices).resolve() if prices is not None else api_runtime.prices_path
+                )
+
+            env = build_api_subprocess_env(
+                python_exe=py,
+                api_key=api_key,
+                proxy=proxy,
+                runtime_config=effective_runtime_config,
+            )
+            prepare_frozen_sandbox_tools(
+                env=env,
+                runtime_config=effective_runtime_config,
+            )
+            run_api_online_preflight(
+                python_exe=py,
+                manifest_path=manifest_path,
+                preflight_dir=preflight_dir,
+                env=env,
+                runtime_config=effective_runtime_config,
+                bridge_port=effective_bridge_port,
+                concurrency=1,
+                rounds=1,
+                force=force,
+            )
+
+            benchmark_output = staging_root / split
             cmd = [
                 py,
-                str(ROOT / "scripts/eval/run_benchmark_v2.py"),
+                str(ROOT / "scripts/eval/run_benchmark.py"),
                 "--suite",
                 str(data_root),
                 "--model",
@@ -649,26 +1018,44 @@ def execute_plan(
                 "--tasks",
                 *pending_task_names,
                 "--backend-manifest",
-                str(Path(manifest).resolve()),
+                str(manifest_path),
                 "--concurrency",
                 str(concurrency),
                 "--preflight-concurrency",
                 str(preflight_concurrency),
                 "--output",
-                str(staging_root),
+                str(benchmark_output),
+                "--bridge-port",
+                str(effective_bridge_port),
                 "--execute",
             ]
-            if should_resume:
+            if set(pending_tiers) != set(TIERS):
+                cmd.extend(["--tiers", *pending_tiers])
+            if effective_max_queries is not None:
+                cmd.extend(["--max-queries", str(effective_max_queries)])
+            elif should_resume and (benchmark_output / "launch.json").is_file():
                 cmd.append("--resume")
-            if prices is not None:
-                cmd.extend(["--prices", str(Path(prices).resolve())])
-            if runtime_config is not None:
-                cmd.extend(["--runtime-config", str(Path(runtime_config).resolve())])
-            if bridge_port is not None:
-                cmd.extend(["--bridge-port", str(bridge_port)])
-            subprocess.run(cmd, cwd=ROOT, env=_subprocess_env(py), check=True)
+            if effective_prices is not None:
+                cmd.extend(["--prices", str(effective_prices)])
+            if effective_runtime_config is not None:
+                cmd.extend(["--runtime-config", str(effective_runtime_config)])
+            subprocess.run(cmd, cwd=ROOT, env=env, check=True)
+            if effective_max_queries is not None:
+                debug_report = _build_api_debug_report(
+                    debug_dir=staging_root,
+                    benchmark_dir=benchmark_output,
+                    model_name=spec.name,
+                    split=split,
+                    tasks=pending_task_names,
+                    tiers=pending_tiers,
+                    max_queries=effective_max_queries,
+                )
+                write_json_atomic(staging_root / "debug-summary.json", debug_report)
+                print(_format_api_debug_summary(debug_report), flush=True)
+                debug_reports.append(debug_report)
+                continue
             _sync_llm_run_into_cells(
-                staging_split_dir=staging_root,
+                staging_split_dir=benchmark_output,
                 model_name=spec.name,
                 model_kind=spec.kind,
                 tasks=[task_map[name] for name in pending_task_names],
@@ -685,6 +1072,15 @@ def execute_plan(
             if not is_cell_complete(cpath):
                 raise RuntimeError(f"Expected sealed cell after execution: {cpath}")
             executed.append(json.loads((cpath / "summary.json").read_text(encoding="utf-8")))
+
+    if effective_max_queries is not None:
+        return {
+            "debug_run": True,
+            "writes_official_cells": False,
+            "executed_cells": 0,
+            "skipped_cells": plan["skipped_cells"],
+            "debug_reports": debug_reports,
+        }
 
     return {
         "executed_cells": len(executed),

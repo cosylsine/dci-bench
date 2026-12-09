@@ -20,7 +20,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from dci_bench.data.benchmark_v2 import _manifest_sha256, audit_benchmark_v2, sha256_file
+from dci_bench.data.suite import _manifest_sha256, audit_suite, sha256_file
 from dci_bench.data.document_pools import verify_document_pool_suite
 
 
@@ -185,8 +185,8 @@ def main() -> int:
     _write_json(target / "manifest.json", updated_manifest)
     _write_json(target / "benchmark-manifest.json", updated_manifest)
 
-    print("Running audit_benchmark_v2 on consolidated directory...", flush=True)
-    audit = audit_benchmark_v2(target)
+    print("Running audit_suite on consolidated directory...", flush=True)
+    audit = audit_suite(target)
     if not audit.get("ready_for_formal"):
         raise ValueError(f"Consolidated audit not ready_for_formal: {audit}")
 

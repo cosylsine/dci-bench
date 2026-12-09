@@ -1,4 +1,4 @@
-"""Phase 4 run lifecycle and Inspect-to-DCI result adaptation."""
+"""Document retrieval run lifecycle and Inspect-to-DCI result adaptation."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import platform
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -109,7 +110,7 @@ _LOCK_AUDIT_PRUNED_DIRS = frozenset(
 
 
 @dataclass(frozen=True)
-class Phase4Execution:
+class DocumentRunExecution:
     run_id: str
     run_dir: Path
     query_ids: tuple[str, ...]
@@ -328,14 +329,12 @@ def code_audit(repo_root: Path) -> dict[str, Any]:
     audited_sources = [
         *sorted((repo_root / "dci_bench").rglob("*.py")),
         *sorted((repo_root / "schemas" / "results").glob("*.json")),
-        repo_root / "scripts" / "run_task.py",
-        repo_root / "scripts" / "run_all.py",
-        repo_root / "scripts" / "cluster_run_sync.py",
-        repo_root / "scripts" / "run_phase5_with_sglang.sh",
-        repo_root / "scripts" / "run_phase5_qwen38_vllm_node.sh",
-        repo_root / "scripts" / "run_phase3_with_sglang.sh",
-        repo_root / "scripts" / "serve_sglang_minicpm5.sh",
-        repo_root / "scripts" / "serve_vllm_qwen38.sh",
+        repo_root / "scripts" / "eval" / "run_task.py",
+        repo_root / "scripts" / "eval" / "run_document_pool.py",
+        repo_root / "scripts" / "eval" / "run_benchmark.py",
+        repo_root / "scripts" / "eval" / "check_resume.py",
+        repo_root / "scripts" / "serving" / "launch_llm_5090.sh",
+        repo_root / "scripts" / "serving" / "serve_vllm.sh",
         repo_root / "pi-dci" / "scripts" / "dci-run.ts",
         repo_root / "pi-dci" / "scripts" / "dci-runtime.ts",
         *sorted((repo_root / "pi-dci" / "scripts" / "adapters").rglob("*.ts")),
@@ -778,13 +777,66 @@ def _normalize_trajectory(
     if agent_runtime is not None and synthetic_failure:
         payload["agent_runtime"] = dict(agent_runtime)
         payload["synthetic_failure"] = {
-            "source": "phase4_runner",
+            "source": "document_runner",
             "kind": "trajectory_artifact_fallback",
             "failure": dict(failure) if failure is not None else None,
         }
     write_json_atomic(path, payload)
     validate_trajectory(payload)
     return payload
+
+
+DEFAULT_REMOTE_API_CIRCUIT_BREAKER_THRESHOLD = 3
+_REMOTE_API_TRANSPORT_ERROR_MARKERS: tuple[str, ...] = (
+    "apiconnectionerror",
+    "apitimeouterror",
+    "connecterror",
+    "all connection attempts failed",
+    "connection error.",
+    "connection refused",
+    "proxyerror",
+    "remoteprotocolerror",
+    "connecttimeout",
+    "readtimeout",
+    "network is unreachable",
+    "temporary failure in name resolution",
+    "name or service not known",
+    "econnrefused",
+    "econnreset",
+    "ehostunreach",
+    "enetunreach",
+)
+
+
+class RemoteApiConnectionAborted(RuntimeError):
+    """Raised when a remote API batch encounters unsealed transport/connection failures."""
+
+
+def is_remote_api_transport_failure(failure: Mapping[str, Any] | None) -> bool:
+    """Return True when failure indicates an upstream proxy/network transport outage."""
+    if not isinstance(failure, Mapping):
+        return False
+    if failure.get("kind") not in {"agent_error", "infrastructure_error"}:
+        return False
+    message = str(failure.get("message") or "").lower()
+    return any(marker in message for marker in _REMOTE_API_TRANSPORT_ERROR_MARKERS)
+
+
+def _remote_api_circuit_breaker_threshold() -> int:
+    raw = os.environ.get("DCI_API_CIRCUIT_BREAKER_THRESHOLD", "").strip()
+    if not raw:
+        return DEFAULT_REMOTE_API_CIRCUIT_BREAKER_THRESHOLD
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"DCI_API_CIRCUIT_BREAKER_THRESHOLD must be a non-negative integer, got {raw!r}"
+        ) from exc
+    if value < 0:
+        raise ValueError(
+            f"DCI_API_CIRCUIT_BREAKER_THRESHOLD must be >= 0, got {value!r}"
+        )
+    return value
 
 
 def _trace_total(trace: Mapping[str, Any]) -> int | None:
@@ -858,7 +910,7 @@ def _placeholder_final(
     if agent_runtime is not None:
         payload["agent_runtime"] = dict(agent_runtime)
         payload["synthetic_failure"] = {
-            "source": "phase4_runner",
+            "source": "document_runner",
             "kind": "final_artifact_fallback",
             "failure": dict(failure),
         }
@@ -1170,15 +1222,15 @@ def _manifest_entry(manifest: Mapping[str, Any], status: str) -> dict[str, Any]:
     }
 
 
-def execute_phase4(
+def execute_document_run(
     args: Any,
     *,
     selected_query_ids: Sequence[str],
     agent_runtime: VerifiedRuntime | None = None,
     inspect_eval_fn: Callable[..., Any] | None = None,
     task_factory: Callable[..., Any] | None = None,
-) -> Phase4Execution:
-    """Execute or resume one immutable Phase 4 task run."""
+) -> DocumentRunExecution:
+    """Execute or resume one immutable document task run."""
 
     repo_root = Path(__file__).resolve().parents[2]
     if agent_runtime is None:
@@ -1272,7 +1324,7 @@ def execute_phase4(
             if existing_compat != current_compat:
                 raise ResultIntegrityError("resume run fingerprint does not match current configuration")
             print(
-                "[phase4] warning: repository code/environment audit changed since initial run; "
+                "[document-runner] warning: repository code/environment audit changed since initial run; "
                 "continuing resume (set DCI_STRICT_SOURCE_CHECK=1 to enforce exact code hash).",
                 file=sys.stderr,
             )
@@ -1358,6 +1410,37 @@ def execute_phase4(
     eval_error: Exception | None = None
     staging_root = run_dir / ".staging" / secrets.token_hex(8)
     published: dict[str, dict[str, Any]] = {}
+    is_remote_api = backend_manifest["backend"].get("kind") == "remote_api"
+    cb_threshold = _remote_api_circuit_breaker_threshold() if is_remote_api else 0
+    transport_state: dict[str, Any] = {
+        "consecutive": 0,
+        "tripped": False,
+        "failures": [],
+    }
+
+    def _check_staged_transport_failure(
+        query_id: str, inspect_sample: Any | None
+    ) -> dict[str, str] | None:
+        staged = staging_root / sample_directory_name(query_id)
+        final, final_error = _load_object(staged / "final.json")
+        if bool((final or {}).get("valid_output", False)):
+            return None
+        usage = (
+            inspect_usage(inspect_sample)
+            if inspect_sample is not None
+            else inspect_usage(object())
+        )
+        failure = _failure_for(
+            final=final,
+            final_error=final_error,
+            inspect_sample=inspect_sample,
+            usage=usage,
+            secrets_to_remove=[args.api_key],
+        )
+        if is_remote_api_transport_failure(failure):
+            return failure
+        return None
+
     if pending:
         staging_root.mkdir(parents=True)
         if task_factory is None:
@@ -1378,6 +1461,7 @@ def execute_phase4(
         if agent_runtime is not None:
             task_kwargs["agent_runtime"] = agent_runtime
         task = task_factory(**task_kwargs)
+        real_inspect_eval = inspect_eval_fn is None
         if inspect_eval_fn is None:
             from inspect_ai import eval as inspect_eval_fn
         backend = backend_manifest["backend"]
@@ -1399,14 +1483,45 @@ def execute_phase4(
         # are the single authority for backend-facing requests.
         kwargs.update(inspect_generation_kwargs(backend))
         if disable_retries:
-            # An unrecorded provider retry spends money/tokens outside the trace.
+            # Keep Inspect's outer retry loop and sample-level error retries off
+            # so unrecorded retries cannot mask timeouts or invalid outputs;
+            # remote_api backends may still configure bounded HTTP transient
+            # retries inside OpenAI client model_args via inspect_model_kwargs.
             kwargs.update(max_retries=0, retry_on_error=0)
         from dci_bench.tasks.mteb_llm_retrieval import workspace_prefetch_lifecycle
 
-        def publish_incremental(query_id: str, inspect_sample: Any) -> dict[str, Any]:
+        def publish_incremental(query_id: str, inspect_sample: Any) -> dict[str, Any] | None:
             # The Inspect .eval file is shared and still mutable while a batch
             # is running.  Query publication therefore records only the
             # finalized per-query result and trajectory artifacts.
+            if cb_threshold > 0:
+                transport_failure = _check_staged_transport_failure(query_id, inspect_sample)
+                if transport_failure is not None:
+                    transport_state["consecutive"] += 1
+                    transport_state["failures"].append((query_id, transport_failure["message"]))
+                    print(
+                        f"[dci-api] unsealed transport error on {args.task}/{query_id} "
+                        f"({transport_state['consecutive']}/{cb_threshold}): "
+                        f"{transport_failure['message'][:200]}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    if (
+                        transport_state["consecutive"] >= cb_threshold
+                        and not transport_state["tripped"]
+                    ):
+                        transport_state["tripped"] = True
+                        print(
+                            f"[dci-api] circuit breaker tripped after {transport_state['consecutive']} "
+                            "consecutive connection errors; aborting batch without sealing failed samples "
+                            "so --resume can recover.",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        if real_inspect_eval:
+                            os.kill(os.getpid(), signal.SIGTERM)
+                    return None
+                transport_state["consecutive"] = 0
             return build_and_publish_sample(
                 run_dir=run_dir,
                 staging_root=staging_root,
@@ -1447,6 +1562,35 @@ def execute_phase4(
     inspect_by_id = _inspect_sample_map(logs)
     inspect_records = _inspect_artifacts(run_dir, logs)
     shared_inspect = inspect_records[0] if len(inspect_records) == 1 else None
+    if cb_threshold > 0:
+        for query_id in pending:
+            if query_id in published:
+                continue
+            inspect_sample = inspect_by_id.get(query_id)
+            transport_failure = _check_staged_transport_failure(query_id, inspect_sample)
+            if transport_failure is None and eval_error is not None and inspect_sample is None:
+                eval_failure = {
+                    "kind": "infrastructure_error",
+                    "message": _redact(str(eval_error), [args.api_key]),
+                }
+                if is_remote_api_transport_failure(eval_failure):
+                    transport_failure = eval_failure
+            if transport_failure is not None:
+                transport_state["failures"].append((query_id, transport_failure["message"]))
+        if transport_state["failures"]:
+            if staging_root.exists():
+                shutil.rmtree(staging_root)
+            staging_parent = run_dir / ".staging"
+            if staging_parent.is_dir():
+                try:
+                    staging_parent.rmdir()
+                except OSError:
+                    pass
+            raise RemoteApiConnectionAborted(
+                f"{args.task}: aborted batch due to {len(transport_state['failures'])} "
+                "remote API transport/connection failure(s); failed samples were left "
+                f"unsealed for --resume (last: {transport_state['failures'][-1][1][:200]})"
+            )
     produced: dict[str, dict[str, Any]] = {}
     for query_id in pending:
         if query_id in published:
@@ -1533,7 +1677,7 @@ def execute_phase4(
     update_task_index_run(index_path, run=_manifest_entry(manifest, "complete"))
     valid = sum(bool(sample["valid_output"]) for sample in ordered_samples)
     invalid = len(ordered_samples) - valid
-    return Phase4Execution(
+    return DocumentRunExecution(
         run_id=run_id,
         run_dir=run_dir,
         query_ids=tuple(selected_query_ids),
@@ -1544,13 +1688,15 @@ def execute_phase4(
 
 
 __all__ = [
-    "Phase4Execution",
+    "DocumentRunExecution",
+    "RemoteApiConnectionAborted",
     "build_and_publish_sample",
     "code_audit",
     "data_audit",
     "environment_audit",
-    "execute_phase4",
+    "execute_document_run",
     "inspect_usage",
+    "is_remote_api_transport_failure",
     "load_completed_sample",
     "load_query_texts",
     "preflight_bridge_ports",
