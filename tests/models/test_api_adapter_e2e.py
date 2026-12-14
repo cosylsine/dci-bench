@@ -309,6 +309,7 @@ print(json.dumps(asyncio.run(run())))
                     # DeepSeek thinking mode rejects forced function tool_choice; assert it stays "auto".
                     if body.get("tool_choice") != "auto":
                         raise AssertionError(f"Expected tool_choice='auto', got {body.get('tool_choice')!r}")
+                if body.get("tools") and not any(message["role"] == "tool" for message in body["messages"]):
                     only_read = len(body["tools"]) == 1 and body["tools"][0]["function"]["name"] == "read"
                     name = "read" if only_read else "bash"
                     args = {"path": "/workspace/corpus/__warmup__.md"} if only_read else {"command": "printf warmup"}
@@ -322,7 +323,7 @@ print(json.dumps(asyncio.run(run())))
                 else:
                     msg = {"role": "assistant", "content": "final", "reasoning_content": "final thinking"}
                     finish = "stop"
-                raw = json.dumps({
+                completion = {
                     "id": "ds-1",
                     "object": "chat.completion",
                     "created": 0,
@@ -335,9 +336,24 @@ print(json.dumps(asyncio.run(run())))
                         "prompt_cache_hit_tokens": 12,
                         "prompt_cache_miss_tokens": 18,
                     },
-                }).encode()
+                }
+                if body.get("stream"):
+                    delta = dict(msg)
+                    if delta.get("tool_calls"):
+                        delta["tool_calls"] = [dict(call, index=index) for index, call in enumerate(delta["tool_calls"])]
+                    chunks = [
+                        {**completion, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta}]},
+                        {**completion, "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]},
+                        {**completion, "object": "chat.completion.chunk", "choices": []},
+                    ]
+                    for chunk in chunks[:-1]:
+                        chunk.pop("usage", None)
+                    # WX omits the blank SSE separators between JSON records.
+                    raw = ("".join(f"data:{json.dumps(chunk)}\n" for chunk in chunks) + "data:[DONE]\n").encode()
+                else:
+                    raw = json.dumps(completion).encode()
                 self.send_response(200)
-                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Type", "text/event-stream" if body.get("stream") else "application/json")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
@@ -349,6 +365,9 @@ print(json.dumps(asyncio.run(run())))
             with tempfile.TemporaryDirectory() as tmp:
                 cfg = Path(tmp) / "local.json"
                 _write_api_config(cfg, f"http://127.0.0.1:{server.server_port}/v1")
+                config = json.loads(cfg.read_text())
+                config["models"]["deepseek-reasoner-mock"]["stream"] = True
+                cfg.write_text(json.dumps(config))
                 with patch.dict(os.environ, {"DCI_API_CONFIG": str(cfg)}):
                     os.environ.pop("DCI_API_KEY", None)
                     runtime = resolve_api_runtime("deepseek-reasoner-mock")
@@ -383,7 +402,8 @@ print(json.dumps(asyncio.run(run())))
                 code = """
 import asyncio, json, sys
 from pathlib import Path
-from inspect_ai.model import ChatMessageUser, GenerateConfig, get_model
+from inspect_ai.model import ChatMessageTool, ChatMessageUser, GenerateConfig, get_model
+from inspect_ai.tool import ToolInfo
 from scripts.eval.inspect_local_runtime import activate, prepare
 from dci_bench.backends.adapters import inspect_model_kwargs
 from dci_bench.backends.manifest import load_backend_manifest, inspect_generation_kwargs
@@ -396,12 +416,16 @@ assert ikw["model_args"]["max_retries"] == 4
 gkw = inspect_generation_kwargs(m["backend"])
 async def run():
     async with get_model(ikw["model"], base_url=ikw["model_base_url"], **ikw["model_args"]) as model:
-        out1 = await model.generate("First", config=GenerateConfig(**gkw))
+        tools = [ToolInfo(name="read", description="Read a document", parameters={
+            "type": "object", "properties": {"path": {"type": "string"},
+            "offset": {"type": "integer", "default": 0}}, "required": ["path"],
+            "additionalProperties": False})]
+        out1 = await model.generate("First", tools=tools, config=GenerateConfig(**gkw))
         out2 = await model.generate([
             ChatMessageUser(content="First"),
             out1.message,
-            ChatMessageUser(content="Second"),
-        ], config=GenerateConfig(**gkw))
+            ChatMessageTool(content="Document text", function="read", tool_call_id="ds_1"),
+        ], tools=tools, config=GenerateConfig(**gkw))
         return out2.usage.input_tokens, out2.usage.input_tokens_cache_read, out2.usage.total_tokens
 print(json.dumps(asyncio.run(run())))
 """
@@ -424,7 +448,12 @@ print(json.dumps(asyncio.run(run())))
                 self.assertEqual(inp, 18)
                 self.assertEqual(total, 40)
                 # Last request replayed assistant reasoning_content from out1.message.
-                self.assertEqual(requests[-1]["messages"][1]["reasoning_content"], "final thinking")
+                self.assertEqual(requests[-1]["messages"][1]["reasoning_content"], "reasoning step")
+                # The regular DeepSeek endpoint does not support strict tool schemas.
+                for request in requests[3:]:
+                    self.assertFalse(request["tools"][0]["function"]["strict"])
+                    self.assertTrue(request["stream"])
+                    self.assertEqual(request["stream_options"], {"include_usage": True})
         finally:
             server.shutdown()
             server.server_close()
@@ -966,6 +995,16 @@ print(json.dumps(asyncio.run(run())))
         from tests.models.test_backend_adapters import FixtureAdapter
 
         # 1. Classification unit checks
+        for error_name in ("RateLimitError", "InternalServerError"):
+            with self.subTest(upstream_error=error_name):
+                self.assertTrue(
+                    document_runner.is_remote_api_transport_failure(
+                        {
+                            "kind": "agent_error",
+                            "message": f'RetryError[<Future state=finished raised {error_name}>]',
+                        }
+                    )
+                )
         self.assertTrue(
             document_runner.is_remote_api_transport_failure(
                 {
@@ -1094,7 +1133,7 @@ print(json.dumps(asyncio.run(run())))
                     error=None,
                 )
 
-            def eval_q1_ok_q2_conn_err(task, **kwargs):
+            def eval_q1_ok_q2_rate_limit(task, **kwargs):
                 seen_pending.append(list(task["query_ids"]))
                 out_dir = Path(task["output_dir"])
                 s1 = write_staged_sample(out_dir, "Q1", valid=True)
@@ -1102,7 +1141,7 @@ print(json.dumps(asyncio.run(run())))
                     out_dir,
                     "Q2",
                     valid=False,
-                    failure_msg='{"error":{"message":"RetryError[<Future raised APIConnectionError>]","type":"invalid_request_error"}}',
+                    failure_msg='{"error":{"message":"RetryError[<Future raised RateLimitError>]","type":"invalid_request_error"}}',
                 )
                 hook = incremental.IncrementalPublicationHook()
                 pub = incremental._ACTIVE_PUBLICATION.get()
@@ -1150,7 +1189,7 @@ print(json.dumps(asyncio.run(run())))
                     document_runner.execute_document_run(
                         args_init,
                         selected_query_ids=["Q1", "Q2"],
-                        inspect_eval_fn=eval_q1_ok_q2_conn_err,
+                        inspect_eval_fn=eval_q1_ok_q2_rate_limit,
                         task_factory=lambda **kw: kw,
                     )
 

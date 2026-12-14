@@ -253,6 +253,74 @@ class ApiConfigTests(unittest.TestCase):
                 thinking_effort="high",
             )
 
+    def test_zhipu_gateway_model_preserves_provider_and_thinking_controls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _sample_config()
+            cfg["endpoints"]["wx"] = {
+                "base_url": "https://gateway.example/v1",
+                "api_key": "sk-mock",
+                "proxy": "none",
+            }
+            cfg["models"]["glm-5.3-flash-wx"] = {
+                "endpoint": "wx",
+                "provider": "zhipu",
+                "model_name": "32478",
+                "thinking_effort": "on",
+                "extra_body": {"reasoning_effort": "high"},
+            }
+            cfg_path = Path(tmp) / "local.json"
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+            cfg_path.chmod(0o600)
+            runtime = resolve_api_runtime("glm-5.3-flash-wx", config_path=cfg_path)
+            self.assertEqual(runtime.provider, "zhipu")
+            self.assertEqual(runtime.served_model_name, "32478")
+            self.assertEqual(runtime.adapter, "openai-chat-completions")
+            self.assertFalse(runtime.supports_named_tool_choice)
+            self.assertEqual(runtime.thinking_policy["mode"], "enabled")
+            self.assertEqual(runtime.thinking_policy["extra_body"], {
+                "reasoning_effort": "high", "thinking": {"type": "enabled"},
+            })
+            self.assertIn("Zhipu", runtime.thinking_policy["evidence"])
+            manifest = runtime.build_backend_manifest()
+            self.assertEqual(manifest["backend"]["openai_service"], "zhipu")
+            self.assertIn("glm-5.3-flash-wx", load_api_model_specs(cfg_path))
+
+        with self.assertRaisesRegex(ValueError, "Zhipu thinking_effort"):
+            translate_provider_settings(
+                model_key="glm", provider="zhipu", model_name="32478", thinking_effort="high",
+            )
+
+    def test_google_uses_signature_adapter_with_explicit_reasoning_effort(self):
+        translated = translate_provider_settings(
+            model_key="gemini-4-hydrogen", provider="google",
+            model_name="gemini-4-hydrogen", thinking_effort="high",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        )
+        self.assertEqual(translated["adapter"], "google-chat-completions")
+        self.assertEqual(translated["transport_version"], "openai-compatible-chat-v1")
+        self.assertEqual(translated["thinking_policy"]["extra_body"], {"reasoning_effort": "high"})
+        self.assertFalse(translated["stream"])
+        self.assertTrue(translated["supports_named_tool_choice"])
+        with self.assertRaisesRegex(ValueError, "Google thinking_effort"):
+            translate_provider_settings(
+                model_key="gemini", provider="google", model_name="gemini-4-hydrogen",
+                thinking_effort="off",
+            )
+
+    def test_google_manifest_rejects_explicit_seed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _sample_config()
+            cfg["models"]["gemini-seed-test"] = {
+                "endpoint": "deepseek_official", "provider": "google",
+                "model_name": "gemini-4-hydrogen", "thinking_effort": "high", "seed": 0,
+            }
+            cfg_path = Path(tmp) / "local.json"
+            cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+            cfg_path.chmod(0o600)
+            runtime = resolve_api_runtime("gemini-seed-test", config_path=cfg_path)
+            with self.assertRaisesRegex(ValueError, "does not support seed"):
+                runtime.build_backend_manifest()
+
     def test_builtin_model_collision_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = _sample_config()

@@ -788,6 +788,8 @@ def _normalize_trajectory(
 
 DEFAULT_REMOTE_API_CIRCUIT_BREAKER_THRESHOLD = 3
 _REMOTE_API_TRANSPORT_ERROR_MARKERS: tuple[str, ...] = (
+    "ratelimiterror",
+    "internalservererror",
     "apiconnectionerror",
     "apitimeouterror",
     "connecterror",
@@ -809,11 +811,11 @@ _REMOTE_API_TRANSPORT_ERROR_MARKERS: tuple[str, ...] = (
 
 
 class RemoteApiConnectionAborted(RuntimeError):
-    """Raised when a remote API batch encounters unsealed transport/connection failures."""
+    """Raised when a remote API batch encounters unsealed transient upstream failures."""
 
 
 def is_remote_api_transport_failure(failure: Mapping[str, Any] | None) -> bool:
-    """Return True when failure indicates an upstream proxy/network transport outage."""
+    """Return True for upstream throttling, server, proxy, or network failures."""
     if not isinstance(failure, Mapping):
         return False
     if failure.get("kind") not in {"agent_error", "infrastructure_error"}:
@@ -1513,7 +1515,7 @@ def execute_document_run(
                         transport_state["tripped"] = True
                         print(
                             f"[dci-api] circuit breaker tripped after {transport_state['consecutive']} "
-                            "consecutive connection errors; aborting batch without sealing failed samples "
+                            "consecutive upstream errors; aborting batch without sealing failed samples "
                             "so --resume can recover.",
                             file=sys.stderr,
                             flush=True,
@@ -1588,7 +1590,7 @@ def execute_document_run(
                     pass
             raise RemoteApiConnectionAborted(
                 f"{args.task}: aborted batch due to {len(transport_state['failures'])} "
-                "remote API transport/connection failure(s); failed samples were left "
+                "remote API transient upstream failure(s); failed samples were left "
                 f"unsealed for --resume (last: {transport_state['failures'][-1][1][:200]})"
             )
     produced: dict[str, dict[str, Any]] = {}

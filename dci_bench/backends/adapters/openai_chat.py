@@ -85,6 +85,14 @@ class OpenAIChatAdapter:
     def inspect_kwargs(self, backend: Mapping[str, Any], model: Mapping[str, Any], *,
                        api_key: str, disable_retries: bool) -> dict:
         model_args: dict[str, Any] = {"api_key": api_key, "responses_api": False}
+        inspect_model = f"openai-api/{backend['openai_service']}/{model['served_model_name']}"
+        if backend.get("openai_service") == "deepseek":
+            # DeepSeek strict tool schemas require its separate Beta endpoint.
+            model_args["strict_tools"] = False
+            if backend.get("stream"):
+                from .deepseek_inspect import DEEPSEEK_INSPECT_PROVIDER
+
+                inspect_model = f"{DEEPSEEK_INSPECT_PROVIDER}/deepseek/{model['served_model_name']}"
         if backend.get("stream"):
             model_args["stream"] = True
         http_max_retries = backend.get("http_max_retries")
@@ -98,8 +106,7 @@ class OpenAIChatAdapter:
         elif disable_retries:
             model_args["max_retries"] = 0
         return {
-            "model": model.get("inspect_model") or
-                     f"openai-api/{backend['openai_service']}/{model['served_model_name']}",
+            "model": model.get("inspect_model") or inspect_model,
             "model_base_url": backend.get("base_url"),
             "model_args": model_args,
         }

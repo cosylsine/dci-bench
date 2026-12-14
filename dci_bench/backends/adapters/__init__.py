@@ -10,6 +10,7 @@ from urllib.request import Request
 
 from .openai_chat import OpenAIChatAdapter
 from .openai_responses import OpenAIResponsesAdapter
+from .google_chat import GoogleChatAdapter
 
 
 class BackendAdapter(Protocol):
@@ -30,6 +31,7 @@ class BackendAdapter(Protocol):
 ADAPTERS: dict[str, BackendAdapter] = {
     "openai-chat-completions": OpenAIChatAdapter(),
     "openai-responses": OpenAIResponsesAdapter(),
+    "google-chat-completions": GoogleChatAdapter(),
 }
 
 

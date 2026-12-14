@@ -6,8 +6,8 @@ from collections.abc import Mapping
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
+import tempfile
 from typing import Any
 
 from dci_bench.models.api_config import apply_endpoint_proxy_env
@@ -122,19 +122,25 @@ def run_api_online_preflight(
     run_harness: bool = True,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Run lightweight warmup + harness smoke checks, cached per manifest hash."""
+    """Run cached warmup + harness checks, preserving prior attempts on retry."""
     manifest_sha = sha256_file(manifest_path)
     marker_path = preflight_dir / "_PASSED.json"
     if not force and run_warmup and run_harness and _preflight_cache_matches(marker_path, manifest_sha):
         return {"skipped": True, "marker": str(marker_path), "backend_manifest_sha256": manifest_sha}
 
     if preflight_dir.exists():
-        shutil.rmtree(preflight_dir)
-    preflight_dir.mkdir(parents=True, exist_ok=True)
+        # Inspect seals its private tools read-only. Keep the prior probe at
+        # its original path and give each retry fresh output directories.
+        attempt_dir = Path(tempfile.mkdtemp(prefix="attempt-", dir=preflight_dir))
+        if marker_path.exists():
+            marker_path.replace(attempt_dir / "_PREVIOUS_PASSED.json")
+    else:
+        preflight_dir.mkdir(parents=True)
+        attempt_dir = preflight_dir
 
     probe_env = dict(env, DCI_PROTOCOL_PROFILE="document-pool-v2-lite")
-    warmup_out = preflight_dir / "warmup.json"
-    harness_out = preflight_dir / "model-harness-smoke"
+    warmup_out = attempt_dir / "warmup.json"
+    harness_out = attempt_dir / "model-harness-smoke"
 
     if run_warmup:
         subprocess.run(

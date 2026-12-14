@@ -21,7 +21,7 @@ DEFAULT_API_CONFIG_PATH = REPO_ROOT / "configs" / "api" / "local.json"
 DEFAULT_API_CONTEXT_LENGTH = 131072
 DEFAULT_API_MAX_RETRIES = 4
 DEFAULT_API_RETRY_POLICY = "http_rate_limit_transient_max_4"
-SUPPORTED_API_PROVIDERS = frozenset({"openai", "dashscope", "deepseek"})
+SUPPORTED_API_PROVIDERS = frozenset({"openai", "dashscope", "deepseek", "zhipu", "google"})
 _MODEL_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _ENV_REF_RE = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
 _RESERVED_EXTRA_BODY_KEYS = frozenset(
@@ -335,6 +335,42 @@ def translate_provider_settings(
             )
         default_parallel = False
         supports_named_tool_choice = True
+
+    elif provider == "google":
+        adapter = "google-chat-completions"
+        if thinking_budget is not None:
+            raise ValueError(f"model {model_key!r}: thinking_budget is only supported for dashscope")
+        if effort not in {"minimal", "low", "medium", "high", "xhigh"}:
+            raise ValueError(
+                f"model {model_key!r}: Google thinking_effort must be minimal/low/medium/high/xhigh, "
+                f"got {thinking_effort!r}"
+            )
+        thinking_policy = {
+            "mode": "enabled",
+            "evidence": f"Google Gemini OpenAI-compatible reasoning_effort={effort}",
+            "extra_body": {**extra, "reasoning_effort": effort},
+        }
+        default_stream = False
+        default_parallel = False
+        supports_named_tool_choice = True
+
+    elif provider == "zhipu":
+        if thinking_budget is not None:
+            raise ValueError(f"model {model_key!r}: thinking_budget is only supported for dashscope")
+        if effort not in {"on", "off"}:
+            raise ValueError(
+                f"model {model_key!r}: Zhipu thinking_effort must be 'on' or 'off', got {thinking_effort!r}"
+            )
+        thinking_type = "enabled" if effort == "on" else "disabled"
+        thinking_policy = {
+            "mode": thinking_type,
+            "evidence": f"Zhipu Chat Completions thinking.type={thinking_type}",
+            "extra_body": {**extra, "thinking": {"type": thinking_type}},
+        }
+        default_stream = False
+        default_parallel = False
+        # The Zhipu API documents only tool_choice='auto'.
+        supports_named_tool_choice = False
 
     else:  # deepseek
         if thinking_budget is not None:

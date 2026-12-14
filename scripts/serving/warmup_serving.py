@@ -431,6 +431,7 @@ def _accumulate_sse_completion(raw: bytes) -> dict[str, Any]:
 def _post(url: str, body: dict[str, Any], timeout: float, api_key: str | None,
           adapter: BackendAdapter) -> tuple[Any, bytes]:
     request = adapter.warmup_request(url, body, api_key)
+    request.add_header("User-Agent", "dci-bench/1.0")
     opener = _opener_for_url(request.full_url)
     content_type = ""
     try:
