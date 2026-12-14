@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>DCI-Bench · 检索表现与工具轨迹</title>
+  <link rel="icon" href="data:,">
+  <style>
+$css
+  </style>
+</head>
+<body>
+  <div id="progress" aria-hidden="true"></div>
+  <header>
+    <div class="wrap masthead">
+      <a class="brand" id="brand"><b>DCI-BENCH</b><span>检索分析报告</span></a>
+      <!-- interactive -->
+      <nav class="interactive" aria-label="分析视图">
+        <a href="#overview" aria-current="page">总览</a>
+        <a href="#leaderboard">模型榜单</a>
+        <a href="#window">篇数与得分</a>
+        <a href="#trajectories">轨迹与意图</a>
+        <a href="#review">题库复查</a>
+      </nav>
+      <!-- /interactive -->
+    </div>
+  </header>
+  <main class="wrap">
+    <p id="alert" role="alert" hidden></p>
+    <p id="loading" role="status" hidden>正在解压所选数据…</p>
+    <section id="overview" tabindex="-1">
+      <div class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">$complete$models 个模型 · $tasks 项检索任务</p>
+          <h1>模型找资料，<br>找得准，也找得全吗？</h1>
+          <p class="lead">给模型一个问题和一批可选的文章，让它按推荐顺序交一份清单，最多 10 篇，这就是分数里 <b>@10</b> 的意思。我们把这份清单和题库标出的<b>参考资料（Gold）</b>对照。每选中一篇参考资料，就算<b>命中</b>一次。</p>
+        </div>
+        <aside class="example panel" aria-label="虚构的博物馆检索例题">
+          <h2>例题 · 周六去博物馆</h2>
+          <p>几点开门？怎么预约？坐哪路车？假设题库为这三件事各标了一篇参考资料。</p>
+          <p><b>模型按顺序交了 7 篇</b>，第 1、2、7 篇命中。</p>
+          <ol class="papers">
+            <li class="hit">开馆时间<small>命中</small></li><li class="hit">预约办法<small>命中</small></li><li>建馆历史</li>
+            <li>建筑风格</li><li>年度报告</li><li>招聘启事</li><li class="hit">公交路线<small>命中</small></li>
+          </ol>
+        </aside>
+      </div>
+      <div id="kpis" class="kpis" aria-label="例题的四个评分角度">
+        <div class="kpi"><span>选得准吗？</span><strong>查准率 <small>Precision</small></strong>
+          <p>交了 7 篇，命中 3 篇。<br><b>3 ÷ 7 ≈ 43%</b>，其余 4 篇不计分。</p></div>
+        <div class="kpi"><span>找全了吗？</span><strong>召回率 <small>Recall</small></strong>
+          <p>参考资料有 3 篇，全找到了。<br><b>3 ÷ 3 = 100%</b>，一篇没漏。</p></div>
+        <div class="kpi"><span>两方面合起来呢？</span><strong>综合分 <small>F1</small></strong>
+          <p>命中数翻倍，除以两份清单的篇数之和。<br><b>6 ÷ (7 + 3) = 60%</b>。</p></div>
+        <div class="kpi"><span>有用的排在前面吗？</span><strong>排序分 <small>nDCG</small></strong>
+          <p>把“公交路线”从第 7 移到第 3，<b>排序分上升</b>。选的文章没变，前三项分数也没变。</p></div>
+      </div>
+      <p class="lesson"><b>按原顺序只留前三篇呢？</b> 留下开馆时间、预约办法和建馆历史，3 篇里有 2 篇命中，查准率和召回率都约为 67%，F1 也从 60% 升到约 67%。可你还不知道该坐哪路车。<b>所以，怕漏资料时要一起看召回率。</b></p>
+      <div class="guide">
+        <details>
+          <summary>K、Avg-K、Oracle-K 各看几篇？</summary>
+          <p><b>K 就是篇数。</b>例题里模型交了 7 篇，返回 K 是 7。题库标了 3 篇，Gold K 是 3。@10 表示最多看前 10 篇，交了 7 篇就按 7 篇算。nDCG@10 还考虑题库给的相关程度，越相关的文章排在前面越好。</p>
+          <p><b>F1@Avg-K</b> 用同一任务、同一档候选池的平均参考篇数来定上限。比如平均 2.6 篇，取整后就看前 3 篇。<b>Oracle-K F1</b> 用每道题自己的参考篇数，例题看前 3 篇，换成只有 1 篇参考资料的题就看第 1 篇。两种上限都在 1 到 10 之间，只截短，不补齐。</p>
+          <p><b>R-Precision</b> 和 Oracle-K 看相同的范围，但用这个上限作分母。假设例题只交了“开馆时间”和“预约办法”，两篇都命中。R-Precision 是 2 ÷ 3 ≈ 67%，Oracle-K F1 是 4 ÷ (2 + 3) = 80%。这两个指标都要事后查参考清单。模型做题时并不知道参考篇数。</p>
+        </details>
+        <details>
+          <summary>候选池、Agent、检索基线和工具轨迹是什么？</summary>
+          <p><b>候选池</b>就是能从中挑选的全部文章。Lite 给 200 篇，Full 在这 200 篇上再加 800 篇。无论从多少篇里选，最后都最多交 10 篇。</p>
+          <p><b>Agent</b> 是能自己用工具找资料的语言模型。比如先搜“博物馆”，再打开“开馆时间”确认周六是否营业。这一连串操作叫<b>轨迹</b>，每一步想做的事叫<b>意图</b>，比如找文章、核对内容。</p>
+          <p><b>检索基线</b>是用来对照的检索方法。BM25 看关键词是否匹配，Embedding 比较语义是否接近，Reranker 把问题和文章放在一起打分排序。</p>
+        </details>
+      </div>
+
+      <h2>实际测试中，我们发现了什么？</h2>
+      <p class="scope">$agents 个能调用工具的语言模型（Agent）和 $baselines 个检索基线共作答 <b>$total 次</b>，其中 $valid 次有效。<br>$scope。可选文章分为 $pools。每项任务权重相同。<b>F1 是平均得分，不能当成答对的题目比例。</b></p>
+      <div id="summary">$findings</div>
+      <details class="method"><summary>查看分差、95% 区间和统计方法</summary>
+        <p>先给每次回答打分，在每项任务内求平均，再把各任务的平均分相加除以任务数。比如两项任务分别得 20% 和 80%，总分就是 50%。表中的分差用舍入前的数值计算。</p>
+        <p>为了看分差有多稳定，我们给题组随机调整权重，重复计算 $replicates 次。中间 95% 的结果构成这里的区间。如果分差区间跨过零，就很难确定哪边更好。</p>
+        $notes
+        <p>按题组做配对 bootstrap，同题两档和同源译题共享权重。随机种子为 $seed，未对多次比较做校正。</p>
+      </details>
+
+      <!-- interactive -->
+      <div class="interactive" id="explorer">
+        <div class="section-head">
+          <h2>核心图表</h2>
+          <div class="controls" id="chart-controls">
+            <label>语种<select id="chart-language"></select></label>
+            <label>候选池<select id="chart-tier"></select></label>
+          </div>
+        </div>
+        <div class="panel charts">
+          <div id="chart-tabs" class="segments" aria-label="选择图表"></div>
+          <div class="chart-tools">
+            <p class="muted"><span id="chart-scope"></span><span class="scroll-hint"> · 左右滑动看全图</span></p>
+            <button type="button" id="zoom-open">放大图表</button>
+          </div>
+          <p id="chart-guide" class="chart-guide"></p>
+          <div id="chart" class="figure" tabindex="0"></div>
+        </div>
+      </div>
+      <!-- /interactive -->
+      <div id="reading">
+        <h2>各模型的成绩</h2>
+        <p class="board-intro">先看综合分 F1@10，再向右看查准率、召回率和排序分。各类模型分别按综合分从高到低排列。表格可左右滑动。</p>
+        <div class="panel scroll" tabindex="0">
+          <table id="static-board" aria-label="全量检索指标">$board</table>
+        </div>
+        <p class="footnote">无效回答的检索得分为零，平均提交篇数只算有效回答。用时和调用次数只算有记录的回答，“—”表示没有记录或不适用。Agent 计整个作答过程，基线只计查询时间，两类用时无法直接比较。</p>
+        <h2>核心图表</h2>
+        $reader_chart
+        <div id="static-charts">$charts</div>
+      </div>
+    </section>
+
+    <!-- interactive -->
+    <section id="leaderboard" tabindex="-1" hidden>
+      <div class="intro"><div><p class="eyebrow">质量 · 返回篇数 · 成本</p><h1>模型榜单</h1></div>
+        <p class="deck">先看 F1 综合分。想少选错就看查准率（Precision），怕漏掉就看召回率（Recall），关心排在前几篇的质量就看 nDCG。点击列名可以排序。</p>
+      </div>
+      <div class="panel filters">
+        <div class="controls" id="board-controls">
+          <label>模型类别<select id="board-kind"></select></label>
+          <label>语种<select id="board-language"></select></label>
+          <label>任务<select id="board-task"></select></label>
+          <label>候选池<select id="board-tier"></select></label>
+          <label>参考篇数<select id="board-gold"></select></label>
+          <label>排序指标<select id="board-metric"></select></label>
+          <label>排序范围<select id="board-group"><option value="group">组内排序</option><option value="all">跨组排序</option></select></label>
+          <button type="button" id="board-reset">重置</button>
+        </div>
+      </div>
+      <div class="section-head">
+        <div id="board-tabs" class="segments" aria-label="指标视图"></div>
+        <p id="board-count" class="muted" aria-live="polite"></p>
+      </div>
+      <div class="panel"><div class="scroll" tabindex="0"><table id="board-table" aria-label="分组模型指标"></table></div></div>
+      <p id="board-note" class="footnote"></p>
+      <details><summary>计分与缺失值</summary>
+        <p>每项任务权重相同。无效回答质量计零，平均提交篇数只看有效清单。F1@Avg-K 按同任务、同档的平均参考篇数取整后截短，筛选参考篇数不会改变上限。Oracle-K F1 和 R-Precision 按本题的参考篇数截短，最多看 10 篇。清单较短时，后者仍用上限作分母。</p>
+        <p>平均调用、时间和 token 只对有记录的执行计算。— 表示缺测或不适用。Agent 端到端耗时与基线查询时间不能直接比较。缓存命中率按同一批可比记录的缓存读取量之和除以输入量之和。</p>
+      </details>
+    </section>
+
+    <section id="window" tabindex="-1" hidden>
+      <div class="intro"><div><p class="eyebrow">提交篇数与候选池</p><h1>篇数变化，得分会怎么变？</h1></div>
+        <p class="deck">上半页把已经交出的清单截短再打分，模型没有重新搜索。下半页比较同一模型做同一道题时，从 200 篇和 1,000 篇中挑选的两份回答。</p>
+      </div>
+      <div class="panel filters">
+        <div class="controls" id="window-controls">
+          <label>模型<select id="window-model"></select></label>
+          <label>任务<select id="window-task"></select></label>
+          <label>候选池<select id="window-tier"></select></label>
+          <label>参考篇数<select id="window-gold"></select></label>
+          <label>最多保留<select id="window-cap"></select></label>
+          <button type="button" id="window-reset">重置</button>
+        </div>
+      </div>
+      <div class="section-head"><h2>截短清单</h2><p class="muted" id="window-count"></p></div>
+      <div class="kpis" id="window-kpis" aria-live="polite"></div>
+      <div class="panel"><div class="scroll" tabindex="0"><table id="caps-table" aria-label="四档截断模拟"></table></div></div>
+      <p class="footnote">分差以原回答为参照。丢失命中按篇计，全部丢失按原有命中、截短后零命中的回答计。无效回答在前后两组均计零。</p>
+      <div class="section-head"><h2>200 → 1,000 篇的 F1 变化</h2><p id="scale-count" class="muted"></p></div>
+      <div class="panel scale">
+        <div id="scale-bars"></div>
+        <div id="scale-text"></div>
+      </div>
+      <p class="footnote">贡献以全部配对为分母，按任务等权。先区分有效性变化，再看命中数，最后看清单长度。受显示舍入影响，三项之和可能与总分差略有不同。</p>
+      <h2>分任务查看</h2>
+      <div class="panel"><div class="scroll" tabindex="0"><table id="window-tasks" aria-label="分任务截断对照"></table></div></div>
+    </section>
+
+    <section id="trajectories" tabindex="-1" hidden>
+      <div class="intro"><div><p class="eyebrow" id="trace-count"></p><h1>轨迹与意图</h1></div>
+        <p class="deck">一条轨迹记录模型怎样查资料。点一个色块，看它用了什么工具、得到了什么结果，以及标注者认为它在做什么。标注一致率衡量两人独立判断时有多常选到同一个标签。</p>
+      </div>
+      <div class="panel filters">
+        <div class="controls" id="trace-controls">
+          <label>任务<select id="trace-task"></select></label>
+          <label class="wide">题目<select id="trace-question"></select></label>
+          <label>候选池<select id="trace-tier"></select></label>
+          <label>模型<select id="trace-model"></select></label>
+          <label>排序<select id="trace-sort"><option value="desc">F1 从高到低</option><option value="asc">F1 从低到高</option></select></label>
+          <button type="button" id="trace-amended">查看勘误</button>
+        </div>
+        <div class="trace-switch"><label>轨迹<select id="trace-choice"></select></label>
+          <button type="button" id="trace-prev">上一条</button><button type="button" id="trace-next">下一条</button>
+        </div>
+      </div>
+      <div class="trace-grid">
+        <article class="panel trace-body">
+          <div id="trace-heading"></div>
+          <div id="trace-legend" class="legend"></div>
+          <div id="steps" aria-label="选择轨迹步骤"></div>
+          <div id="step-detail" aria-live="polite"></div>
+        </article>
+        <aside>
+          <div class="panel" id="behavior"></div>
+          <div class="panel" id="reliability"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="review" tabindex="-1" hidden>
+      <div class="intro"><div><p class="eyebrow">基准与标注质量</p><h1>题库复查台</h1></div>
+        <p class="deck">把两档有效 Agent 回答合起来，看过半回答是否选了同一篇作为首选。再分档检查是否所有模型都没命中。对照题目和原文判断是否漏标，复查线索不改变得分。</p>
+      </div>
+      <div class="panel filters">
+        <div class="controls" id="review-controls">
+          <label>复查范围<select id="review-set"></select></label>
+          <label>任务<select id="review-task"></select></label>
+          <label>线索<select id="review-clue"></select></label>
+          <label class="wide">关键词<input type="search" id="review-search" placeholder="题号、问题、文档编号或正文"></label>
+          <button type="button" id="review-reset">重置</button>
+        </div>
+      </div>
+      <div class="section-head">
+        <h2 id="review-count" aria-live="polite"></h2>
+        <button type="button" class="primary" id="export">导出筛选结果 CSV</button>
+      </div>
+      <div class="review-switch">
+        <button type="button" id="review-prev">上一题</button>
+        <select id="review-choice" aria-label="选择复查题目"></select>
+        <button type="button" id="review-next">下一题</button>
+      </div>
+      <article id="comparison"></article>
+      <p class="footnote">文档预览取正文前 400 字。重合度以这段摘要去标签、忽略大小写和空白后的字符 5-gram Jaccard 计算。每道题在当前列表只出现一次。</p>
+    </section>
+    <!-- /interactive -->
+  </main>
+  <footer class="wrap">
+    <span id="snapshot">冻结快照　$snapshot</span>
+    <!-- interactive -->
+    <div class="interactive downloads">
+      <span id="export-action">下载</span>
+      <button type="button" data-file="report.md">中文报告</button>
+      <button type="button" data-file="overview.json">榜单数据</button>
+      <button type="button" data-file="coverage.json">覆盖清单</button>
+      <button type="button" data-file="manifest.json">发布清单</button>
+    </div>
+    <button class="interactive" id="back-top" type="button">返回顶部 ↑</button>
+    <!-- /interactive -->
+  </footer>
+  <!-- interactive -->
+  <dialog id="zoom" aria-label="放大图表">
+    <div class="zoom-controls">
+      <button type="button" id="zoom-fit">适应宽度</button>
+      <button type="button" id="zoom-out" aria-label="缩小">−</button>
+      <span id="zoom-value"></span>
+      <button type="button" id="zoom-in" aria-label="放大">＋</button>
+      <button type="button" id="zoom-close">关闭</button>
+    </div>
+    <div class="zoom-content"><div id="zoom-figure" class="figure"></div></div>
+  </dialog>
+  <dialog id="copy-panel" aria-labelledby="copy-name">
+    <div class="zoom-controls">
+      <strong id="copy-name"></strong>
+      <button type="button" id="copy-close">关闭</button>
+    </div>
+    <p>内容已选中，可用 Ctrl+C 或 ⌘C 复制后另存为文件。</p>
+    <textarea id="copy-text" aria-label="可复制的文件内容" readonly></textarea>
+  </dialog>
+  <script id="portal-config" type="application/json">$config</script>
+  $blocks
+  <script>
+$runtime
+  </script>
+  <!-- /interactive -->
+</body>
+</html>

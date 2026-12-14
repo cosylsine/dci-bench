@@ -7,6 +7,7 @@ Benchmark for evaluating LLM **Direct Corpus Interaction (DCI)** capabilities â€
 - **Evaluation Metrics & PR/Iso-F1 Scheme**: [docs/metrics.md](docs/metrics.md)
 - **Neural & Lexical Baselines**: [docs/neural_baselines.md](docs/neural_baselines.md)
 - **Aggregated Current Report**: [results/reports/current/report.md](results/reports/current/report.md)
+- **Reproducible Experiment Analysis**: [docs/analysis/README.md](docs/analysis/README.md)
 
 ---
 

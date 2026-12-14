@@ -16,6 +16,9 @@ dependencies = [
 dci-bench = "dci_bench.cli:main"
 
 [project.optional-dependencies]
+analysis = [
+  "numpy>=1.24",
+]
 pipeline-models = [
   "numpy>=1.24",
   "transformers>=4.45,<5",
@@ -31,3 +34,7 @@ include = ["dci_bench*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.setuptools.package-data]
+"dci_bench.analysis" = ["web/*.html", "web/*.css", "web/*.js"]
+"dci_bench.protocol" = ["*.json", "stable-rg.conf"]
