@@ -20,6 +20,7 @@ from dci_bench.analysis.findings import import_finding, load_findings
 from dci_bench.analysis.narrative import executive_summary, render_report
 from dci_bench.analysis.portal import build_portal
 from dci_bench.analysis.semantics import reliability_tables
+from dci_bench.models.display import display_model_names
 from dci_bench.analysis.workflow import CATALOG, job_context, job_status, load_snapshot, status
 
 __all__ = ["annotation_quality", "import_finding", "merge", "validate_report"]
@@ -190,7 +191,8 @@ def merge(directory: Path, *, replicates: int = 2000, allow_partial: bool = Fals
         change = _comparison(old_samples, samples, old_scope, coverage)
 
     version = implementation_hash("report.py", "findings.py", "narrative.py", "charts.py", "chart_slices.py",
-                                  "portal.py", "trajectory.py", "web/portal.js", "web/portal.css", "web/portal.html")
+                                  "../models/display.py", "portal.py", "trajectory.py",
+                                  "web/portal.js", "web/portal.css", "web/portal.html")
     report_id = content_hash([version, snapshot_id, coverage, result_inputs, findings, change])[:20]
     output = directory / "reports" / report_id
     reused = (output / "_COMPLETE").exists()
@@ -214,9 +216,14 @@ def merge(directory: Path, *, replicates: int = 2000, allow_partial: bool = Fals
         _export_tables(output, results)
         figures = _figures(output, overview, tables)
         summary = executive_summary(overview, tables)
+        for card in findings:
+            if card.get("reader_title") and card["scope_level"] == "cohort_final" and not card.get("superseded_by"):
+                summary.append({"title": card["reader_title"], "text": card["statement"],
+                                "view": "trajectories" if card["analysis_id"] in ("B", "C") else "leaderboard",
+                                "highlight": True})
         report = render_report(overview, results, findings, quality, coverage, change, figures, summary,
                                seed=plan["seed"], replicates=replicates)
-        write_text(output / "report.md", report)
+        write_text(output / "report.md", display_model_names(report))
         write_json(output / "manifest.json", {
             "report_id": report_id, "snapshot_id": snapshot_id, "complete": coverage["complete"],
             "implementation": version, "job_inputs": result_inputs,

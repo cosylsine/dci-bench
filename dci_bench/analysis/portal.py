@@ -12,10 +12,13 @@ import re
 from string import Template
 
 from dci_bench.analysis.chart_slices import chart_slices
-from dci_bench.analysis.charts import CHART_TITLES, GROUPS, INTENTS, TASKS, chart_svgs, tool_intent_figure
+from dci_bench.analysis.charts import (
+    CHART_TITLES, GROUPS, INTENTS, TASKS, chart_svgs, tool_intent_figure,
+)
 from dci_bench.analysis.common import write_text
 from dci_bench.analysis.narrative import METRICS, TIER_NAMES, metric_text, number, pct, pp
 from dci_bench.analysis.trajectory import build_trajectories
+from dci_bench.models.display import display_model_names
 
 WEB = Path(__file__).with_name("web")
 SCORES = ("tier", "gold_k", "valid", "valid_k", "hits_at_1", "hits_at_3", "hits_at_5", "hits_at_10",
@@ -191,14 +194,18 @@ def _reading_copy(config: dict, figures: dict, tables: dict) -> dict:
         f'<div class="figure">{svg}</div></details>' for name, svg in figures.items()
     )
     notes = "".join(f'<p><b>{escape(item["title"])}</b>　{escape(item["text"])}</p>'
-                    for item in config["summary"])
+                    for item in config["summary"] if not item.get("highlight"))
+    highlights = "".join(
+        f'<article data-view="{item["view"]}"><h3>{escape(item["title"])}</h3><p>{escape(item["text"])}</p></article>'
+        for item in config["summary"] if item.get("highlight")
+    )
     return {
         "snapshot": escape(config["snapshot"][:16]), "complete": "" if config["complete"] else "部分结果 · ",
         "models": len(models), "tasks": len(config["tasks"]), "scope": scope, "total": f"{total:,}",
         "valid": f"{valid:,}", "agents": n_agents, "baselines": len(models) - n_agents,
         "pools": config["pools"],
         "replicates": f'{config["replicates"]:,}', "seed": config["seed"],
-        "findings": _reading_findings(models, tables, counts), "notes": notes, "board": board, "charts": charts,
+        "findings": highlights + _reading_findings(models, tables, counts), "notes": notes, "board": board, "charts": charts,
     }
 
 
@@ -207,6 +214,8 @@ def _render_pages(output: Path, config: dict, blocks: dict, tables: dict) -> Non
     css = (WEB / "portal.css").read_text(encoding="utf-8")
     figures = {name: (output / name).read_text(encoding="utf-8") for name in CHART_TITLES}
     fields = _reading_copy(config, figures, tables)
+    for field in ("board", "findings", "notes"):
+        fields[field] = display_model_names(fields[field])
     # The same static markup also survives a renderer that removes every script.
     reader = re.sub(r"<!-- interactive -->.*?<!-- /interactive -->", "", html, flags=re.DOTALL)
     comparison = tool_intent_figure(tables)
@@ -214,13 +223,13 @@ def _render_pages(output: Path, config: dict, blocks: dict, tables: dict) -> Non
         write_text(output / "figures/tool-intents.svg", comparison)
         reader_chart = (
             f'<figure id="tool-intents" lang="en" class="figure panel scroll" tabindex="0">{comparison}</figure>'
-            '<p class="footnote" lang="en">Each model answered the same 1,000 queries in both Lite and Full. '
-            'For intent labeling, we sampled five queries per task and kept both runs for all nine models. '
-            'Each call has equal weight here. The intent chart below gives each task equal weight.</p>'
+            '<p class="footnote">每个模型左边的柱子列出全部工具调用。右边把抽样里的 Bash 命令放大，展示每一步想做什么。'
+            '这里每次调用算一票，长轨迹的影响更大。下方的意图对比图会先分任务计算，再让每项任务各占一票。</p>'
         )
     else:
         reader_chart = ""
-    write_text(output / "reader.html", Template(reader).substitute(fields, css=css, reader_chart=reader_chart))
+    reading_page = Template(reader).substitute(fields, css=css, reader_chart=reader_chart)
+    write_text(output / "reader.html", reading_page)
 
     packed = [_pack(key, json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode())
               for key, value in blocks.items()]
@@ -257,6 +266,7 @@ def build_portal(output: Path, overview: list[dict], tables: dict, summary: list
         "snapshot": plan["snapshot_id"], "complete": coverage["complete"], "summary": summary,
         "seed": plan["seed"], "replicates": replicates, "counts": coverage["annotation_summary"],
         "models": overview, "groups": GROUPS, "metrics": METRICS,
+        "modelLabels": {row["model"]: display_model_names(row["model"]) for row in overview},
         "formatted": [{k: metric_text(k, model.get(k)) for k in METRICS} for model in overview],
         "tasks": tasks, "pools": pools, "columns": ["model", *SCORES, *USAGE, "seen", "unseen", "pair"],
         "pairColumns": PAIR,

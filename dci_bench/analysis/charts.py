@@ -8,6 +8,8 @@ from itertools import groupby
 from math import ceil, cos, log10, pi, sin
 from statistics import fmean
 
+from dci_bench.models.display import display_model_names
+
 PAPER, BG, INK, MUTED, GRID = "#fffefb", "#f6f4ee", "#1c2a26", "#6e7973", "#e2ded2"
 GREEN, AMBER, BLUE, RED = "#1f6f5c", "#b0631a", "#3d5aa8", "#a4472d"
 GROUPS = {
@@ -102,7 +104,7 @@ class _Svg:
         self.items.append(f'<{shape} fill="{color}" stroke="{edge}" stroke-width="1.3">{_tip(title)}</{tag}>')
 
     def finish(self):
-        return "\n".join([*self.items, "</svg>", ""])
+        return display_model_names("\n".join([*self.items, "</svg>", ""]))
 
 
 def _badges(svg, marks, bounds):
@@ -164,13 +166,14 @@ def _pr(board, curve):
             key: sum(r[key] * r["executions"] for r in group) / count for key in ("precision", "recall")
         })
     baseline_colors = iter(("#3d5aa8", "#67589d", "#2d7195", "#b0631a", "#82612b", "#cb8b32", RED))
+    row_height = min(32, (644 - 128) / max(len(board), 1))
     marks = []
     for n, row in enumerate(board, 1):
         agent = row["model_kind"] == "llm_agent"
         model = row["model"]
         color = GREEN if agent else next(baseline_colors, BLUE)
         p, r = row.get("precision_at_10"), row.get("recall_at_10")
-        y = 128 + 32*n
+        y = 128 + row_height * n
         svg.dot(807, y, 10, color)
         svg.text(807, y, n, size=11, color=PAPER, anchor="middle", bold=True)
         svg.text(827, y, model, size=12.8)
@@ -445,7 +448,7 @@ def _pareto(board, frontier):
 
 def tool_intent_figure(tables):
     """Compare full tool counts with the sampled Bash intent mix, weighting each call equally."""
-    models = {
+    names = {
         "gpt-6.1-terra": ("GPT-6.1 Terra", "Terra"),
         "gpt-6-luna": ("GPT-6 Luna", "Luna"),
         "qwen3.8-flash": ("Qwen3.8-Flash", "Flash"),
@@ -455,6 +458,13 @@ def tool_intent_figure(tables):
         "Qwen3.6-35B-A3B": ("Qwen3.6-35B-A3B", "Qwen3.6-35B"),
         "gemma-4-31B-it": ("Gemma-4-31B-it", "Gemma-31B"),
         "gemma-4-E4B-it": ("Gemma-4-E4B-it", "Gemma-E4B"),
+        "deepseek-v4.1-flash-1017-tokenplus-low": ("DS 1017 Low", "1017 Low"),
+        "deepseek-v4.1-flash-1017-tokenplus": ("DS 1017 High", "1017 High"),
+        "deepseek-v4.1-flash-1017-tokenplus-1-max": ("DS 1017 Max", "1017 Max"),
+        "deepseek-v4.1-flash-1214-tokenplus": ("DS 1214 High", "1214 High"),
+        "glm-5.3-flash-tokenplus-1-low": ("GLM 5.3 Flash Low", "GLM 5.3 Low"),
+        "glm-5.3-flash": ("GLM 5.3 Flash High", "GLM 5.3 High"),
+        "glm-5.3-flash-tokenplus-1-max": ("GLM 5.3 Flash Max", "GLM 5.3 Max"),
     }
     tools = [
         ("bash", "Bash", "", "#f6a26c"),
@@ -479,26 +489,33 @@ def tool_intent_figure(tables):
     for row in tables.get("B", {}).get("tool_by_model", []):
         tool = row["tool"] if row["tool"] in ("bash", "read") else "other"
         calls[row["model"]][tool] += row["call_count"]
+    models = {key: value for key, value in names.items() if calls.get(key)}
+    for key in sorted(calls.keys() - models.keys()):
+        models[key] = (key, key)
     labeled_calls = 0
     for row in semantics.get("intent_by_tool_model", []):
         if row["model"] in models:
             labeled_calls += row["call_count"]
             if row["tool"] == "bash":
                 bash[row["model"]][row["primary_intent"]] = row["call_count"]
-    if not scope or any(not calls[m].total() or not bash[m].total() for m in models):
+    if not models or not scope or any(not calls[m].total() or not bash[m].total() for m in models):
         return None
 
     total_calls = sum(calls[m].total() for m in models)
     total_bash = sum(bash[m].total() for m in models)
-    svg = _Svg("Tool Calls and Bash Intents Across Nine Language Models",
+    if any(values["unknown"] for values in bash.values()):
+        intents.append(("unknown", "Unknown", "", "#d5d5d1"))
+    page_width = max(1666, 46 + 180 * len(models))
+    footer = 1036 + 30 * (len(intents) - 9)
+    svg = _Svg(f"Tool Calls and Bash Intents Across {len(models)} Language Models",
                f"Left bars show all {total_calls:,} tool calls. Ribbons expand the Bash share into the intent mix "
                f"of {total_bash:,} sampled Bash calls. Each bar totals 100%. Counts appear below the bars.",
-               1080, 1666)
+               footer + 44, page_width)
     top, bottom, width = 161, 495, 58
     height = bottom - top
     for i, (model, (name, _)) in enumerate(models.items()):
         center = 113 + 180*i
-        svg.text(center, 130, name, size=15, bold=True, anchor="middle")
+        svg.text(center, 130, name, size=13 if len(name) > 21 else 15, bold=True, anchor="middle")
         bash_share = calls[model]["bash"] / calls[model].total()
         for x, heading, rows, counts in [
             (center-81, "Tools", tools, calls[model]),
@@ -530,7 +547,7 @@ def tool_intent_figure(tables):
                     )
                 y -= h
 
-    columns = [493 + 135*i for i in range(len(models))]
+    columns = [493 + (page_width - 586)*i/max(1, len(models)-1) for i in range(len(models))]
     for y, heading, queries, rows, counts in [
         (589, "Tool Call Distribution", f"{scope['full_query_count']:,} queries", tools, calls),
         (741, "Bash Intent Distribution", f"{scope['sample_query_count']:,} sampled queries", intents, bash),
@@ -539,11 +556,11 @@ def tool_intent_figure(tables):
         svg.text(274, y, queries, size=15, color=MUTED)
         for x, (_, short) in zip(columns, models.values()):
             svg.text(x, y, short, size=16, anchor="middle", bold=True)
-        svg.line(32, y+18, 1634, y+18, "#b9c4bf")
+        svg.line(32, y+18, page_width-32, y+18, "#b9c4bf")
         for i, (key, label, example, color) in enumerate(rows):
             cy = y + 36 + 30*i
             if i % 2:
-                svg.rect(32, cy-15, 1602, 30, "#f4f5f3")
+                svg.rect(32, cy-15, page_width-64, 30, "#f4f5f3")
             svg.rect(36, cy-7, 14, 14, color, radius=2)
             svg.text(60, cy, label, size=16, bold=True)
             if example:
@@ -554,8 +571,8 @@ def tool_intent_figure(tables):
                 svg.text(x, cy, "<0.1%" if 0 < share < .0005 else _pct(share), anchor="middle", size=17,
                          title=f"{model} · {label} · {values[key]:,} / {values.total():,}")
 
-    svg.line(32, 1036, 1634, 1036)
-    svg.text(32, 1056, f"Lite and Full combined  ·  {scope['full_count']:,} trajectories overall  ·  "
+    svg.line(32, footer, page_width-32, footer)
+    svg.text(32, footer+20, f"Lite and Full combined  ·  {scope['full_count']:,} trajectories overall  ·  "
              f"{scope['sample_count']:,} annotated trajectories with {labeled_calls:,} calls  ·  "
              "Only annotated Bash calls enter the intent distribution. Commands are illustrative.", size=15, color=MUTED)
     return svg.finish()

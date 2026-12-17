@@ -2,6 +2,7 @@
 
 const el = id => document.getElementById(id);
 const data = JSON.parse(el("portal-config").textContent);
+const modelLabel = key => data.modelLabels[key] ?? key;
 const embedded = window.self !== window.top || location.protocol === "about:";
 const blocks = new Map();
 const tierNames = {all: "全部档位", lite: "Lite · 200 篇", full: "Full · 1,000 篇"};
@@ -326,7 +327,7 @@ function drawBoard() {
     const line = body.insertRow();
     line.dataset.model = row.model;
     line.dataset.kind = row.model_kind;
-    line.append(node("td", row.model));
+    line.append(node("td", modelLabel(row.model)));
     for (const key of columns) {
       const v = row[key];
       const text = row.display?.[key] ?? (ratios.has(key) ? pct(v) : fmt(v, key === "cache_paired_count" ? 0 : 2));
@@ -465,7 +466,7 @@ function drawWindow() {
 async function windowView() {
   await loadScores();
   function reset() {
-    const models = Object.fromEntries(data.models.map(m => [m.model, m.model]));
+    const models = Object.fromEntries(data.models.map(m => [m.model, modelLabel(m.model)]));
     const agents = data.models.some(m => m.model_kind === "llm_agent") ? {agents: "全部 Agent"} : {};
     options("window-model", {...agents, all: "全部模型", ...models});
     selectTask("window-task", "all");
@@ -574,7 +575,7 @@ async function drawTrace() {
     heading.textContent = "当前范围没有已标注轨迹。";
     return;
   }
-  heading.append(node("h2", item.query_text), node("p", `${item.model} · ${taskNames[item.task]} · ${item.query_id} · ${tierNames[item.tier]} · F1 ${pct(item.f1_at_10)}`),
+  heading.append(node("h2", item.query_text), node("p", `${modelLabel(item.model)} · ${taskNames[item.task]} · ${item.query_id} · ${tierNames[item.tier]} · F1 ${pct(item.f1_at_10)}`),
     stepBadges(item));
   const {lines, details} = await load(item.shard);
   if (value("trace-choice") !== item.sample_id) return;
@@ -629,7 +630,7 @@ async function trajectories() {
   const models = [...new Set(index.map(r => r.model))].sort();
   el("trace-count").textContent = `${count(index.length)} 条轨迹　·　${count(sum(index, "steps"))} 次调用`;
   options("trace-task", {all: "全部任务", ...Object.fromEntries([...tasks].map(t => [t, taskNames[t]]))});
-  options("trace-model", {all: "全部模型", ...Object.fromEntries(models.map(m => [m, m]))});
+  options("trace-model", {all: "全部模型", ...Object.fromEntries(models.map(m => [m, modelLabel(m)]))});
   options("trace-tier", tierNames);
   showReliability();
   const questionKey = r => r.task + "/" + r.query_id;
@@ -647,7 +648,7 @@ async function trajectories() {
     const order = value("trace-sort") === "desc" ? -1 : 1;
     selectedTraces.sort((a, b) => order * (a.f1_at_10 - b.f1_at_10));
     const choices = selectedTraces.map((r, i) => [r.sample_id,
-      `${i + 1}/${selectedTraces.length}　${r.model} · ${r.query_id} · ${tierNames[r.tier]} · F1 ${pct(r.f1_at_10)}${r.amended ? " · 已勘误" : ""}`]);
+      `${i + 1}/${selectedTraces.length}　${modelLabel(r.model)} · ${r.query_id} · ${tierNames[r.tier]} · F1 ${pct(r.f1_at_10)}${r.amended ? " · 已勘误" : ""}`]);
     options("trace-choice", Object.fromEntries(choices), selected);
     return drawTrace();
   }

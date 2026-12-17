@@ -17,6 +17,10 @@ const reader = fs.readFileSync(path.join(root, "reader.html"), "utf8");
 const models = read("overview.json");
 const summary = read("coverage.json");
 const formal = summary.samples === 32000;
+const highlights = fs.readFileSync(path.join(root, "findings.jsonl"), "utf8").split("\n")
+  .filter(Boolean).map(line => JSON.parse(line))
+  .filter(row => row.reader_title && row.scope_level === "cohort_final" && !row.superseded_by);
+const agentCount = models.filter(row => row.model_kind === "llm_agent").length;
 const h = read("H.json").tables;
 const tasks = h.task_diagnostic_summary.length;
 const shared = h.shared_uncredited_first;
@@ -46,6 +50,15 @@ function checkBytes() {
   assert(core < 1500 * 1024 && maxTrace < 5 * 1024 * 1024);
   assert.equal([...blocks.keys()].filter(k => k.startsWith("scores-")).length, tasks);
   assert.equal(chartNames.length, 8);
+  if (summary.samples === 36000) {
+    assert.equal(models.length, 18);
+    assert.equal(agentCount, 11);
+    assert.equal(tasks, 20);
+    assert.equal(shared.length, 158);
+    assert.equal(nZero, 34);
+    assert.equal(shards.length, 100);
+    assert.equal(summary.annotation_summary.accepted_calls, 58237);
+  }
   if (formal) {
     assert.equal(models.length, 16);
     assert.equal(tasks, 20);
@@ -120,7 +133,7 @@ async function inspect(browser, origin, width) {
   await open("overview");
   assert.equal(await page.evaluate(() => blocks.size), 0, "no compressed data should be parsed on the landing page");
   assert.equal(await page.locator("#kpis .kpi").count(), 4);
-  assert.equal(await page.locator("#summary article").count(), 7);
+  assert.equal(await page.locator("#summary article").count(), 7 + highlights.length);
   const chart = page.locator("#chart svg");
   await chart.waitFor();
   const first = await chart.innerHTML();
@@ -195,6 +208,10 @@ async function inspect(browser, origin, width) {
     assert.equal(cells[0], k + " 篇");
     assert.equal(await text("#window-kpis strong >> nth=0"), cells[2]);
     if (k === 10) assert.equal(cells[3], "0.00");
+    if (summary.samples === 36000 && k === 3) {
+      assert.equal(cells[2], "42.87%");
+      assert.equal(await text("#window-kpis strong >> nth=2"), "1,300");
+    }
     if (formal && k === 3) {
       assert.equal(cells[2], "42.07%");
       assert.equal(await text("#window-kpis strong >> nth=2"), "998");
@@ -232,7 +249,7 @@ async function inspect(browser, origin, width) {
     return [...document.querySelector("#trace-choice").options]
       .map(o => index.find(r => r.sample_id === o.value).f1_at_10);
   });
-  assert.equal(f1s.length, 9);
+  assert.equal(f1s.length, agentCount);
   assert.deepEqual(f1s, [...f1s].sort((a, b) => a - b));
 
   await open("review");
@@ -340,7 +357,7 @@ async function inspectReading(browser, source, width, name) {
   const frame = await mount(host, source, "", false);
   assert.equal(await frame.locator("nav:visible, button:visible, a[href]:visible").count(), 0);
   assert.equal(await frame.locator("#static-board tbody tr").count(), models.length);
-  assert.equal(await frame.locator("#summary article").count(), 7);
+  assert.equal(await frame.locator("#summary article").count(), 7 + highlights.length);
   assert.equal(await frame.locator("#static-charts details").count(), 8);
   if (hasToolIntents && source === reader) assert(await frame.locator("#tool-intents svg").isVisible());
   for (const chart of await frame.locator("#static-charts details").all()) {
