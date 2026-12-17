@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 
+from dci_bench.models.api_config import api_model_endpoints
+from dci_bench.models.display import display_model_name
 from dci_bench.models.registry import list_models
 from dci_bench.runner import (
     DEFAULT_REPORT_DIR,
@@ -15,6 +17,7 @@ from dci_bench.runner import (
     collect_status_matrix,
     execute_plan,
     format_status_table,
+    recorded_model_names,
     resolve_model_specs,
 )
 from dci_bench.tasks.document import DEFAULT_DATA_ROOT, TIERS, resolve_tasks
@@ -81,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--list-tasks", action="store_true", help="List registered tasks")
     parser.add_argument("--list-models", action="store_true", help="List registered models")
-    parser.add_argument("--status", action="store_true", help="Show model x task completion matrix")
+    parser.add_argument("--status", action="store_true", help="Summarize sealed systems and missing cells for the selected split")
     parser.add_argument("--report", action="store_true", help="Aggregate completed cells into report and PR SVGs")
     parser.add_argument("--report-dir", type=Path, default=DEFAULT_REPORT_DIR)
     parser.add_argument("--execute", action="store_true", help="Execute pending cells (default: plan only)")
@@ -147,11 +150,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.status:
-        model_specs = (
-            resolve_model_specs(args.models, backend_manifest=args.backend_manifest)
-            if args.models
-            else list_models()
-        )
+        model_specs = None
+        if args.models:
+            # An aggregate such as a merged API result can have no runnable registry entry.
+            recorded = recorded_model_names(args.output_root, args.split)
+            endpoints = api_model_endpoints()
+            groups: dict[str, list[str]] = {}
+            for key in recorded:
+                label = display_model_name(key, endpoints.get(key, ""))
+                groups.setdefault(label, []).append(key)
+            model_specs = []
+            for group in args.models:
+                for name in map(str.strip, group.split(",")):
+                    if name in groups:
+                        model_specs.extend(groups[name])
+                    elif name in recorded:
+                        model_specs.append(name)
+                    elif display_model_name(name) in groups:
+                        model_specs.extend(groups[display_model_name(name)])
+                    elif name:
+                        model_specs.extend(resolve_model_specs([name], backend_manifest=args.backend_manifest))
         task_specs = resolve_tasks(args.tasks, data_root=args.data_root)
         status = collect_status_matrix(
             output_root=args.output_root,

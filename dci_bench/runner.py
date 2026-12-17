@@ -14,7 +14,9 @@ import subprocess
 import sys
 from typing import Any
 
-from dci_bench.models.registry import DEFAULT_BENCH_PYTHON, ModelSpec, get_model, list_models
+from dci_bench.models.api_config import api_model_endpoints
+from dci_bench.models.display import display_model_name
+from dci_bench.models.registry import DEFAULT_BENCH_PYTHON, ModelSpec, get_model
 from dci_bench.results.protocol import sha256_file, write_json_atomic
 from dci_bench.scoring.plots import render_pr_iso_f1_svg
 from dci_bench.scoring.retrieval import f1_at_avg_k, score_query, score_run
@@ -196,64 +198,88 @@ def resolve_model_specs(
     return specs
 
 
+def recorded_model_names(root: Path, split: str) -> list[str]:
+    if not root.is_dir():
+        return []
+    return sorted(
+        path.name for path in root.iterdir()
+        if not path.name.startswith(("_", ".")) and (path / split).is_dir()
+    )
+
+
 def collect_status_matrix(
     *,
     output_root: str | Path = DEFAULT_RESULTS_ROOT,
     split: str = "test",
-    models: Sequence[ModelSpec] | None = None,
+    models: Sequence[ModelSpec | str] | None = None,
     tasks: Sequence[DocumentTask] | None = None,
 ) -> dict[str, Any]:
+    """Report sealed cells, including consolidated results without a runnable backend."""
     root = Path(output_root).resolve()
-    model_specs = list(models) if models is not None else list_models()
-    task_specs = list(tasks) if tasks is not None else [get_task(t) for t in DOCUMENT_TASK_IDS]
-    matrix: dict[str, dict[str, dict[str, bool]]] = {}
-    for spec in model_specs:
-        per_task: dict[str, dict[str, bool]] = {}
-        for task in task_specs:
-            per_task[task.name] = {
-                tier: is_cell_complete(cell_dir(root, spec.name, split, task.name, tier))
-                for tier in TIERS
-            }
-        matrix[spec.name] = per_task
+    if models is None:
+        names = recorded_model_names(root, split)
+    else:
+        names = [m.name if isinstance(m, ModelSpec) else m for m in models]
+    task_ids = [task.name for task in tasks] if tasks is not None else list(DOCUMENT_TASK_IDS)
+    endpoints = api_model_endpoints()
+    matrix = {}
+    kinds = {}
+    for name in names:
+        label = display_model_name(name, endpoints.get(name, ""))
+        per_task = matrix.setdefault(label, {task: dict.fromkeys(TIERS, False) for task in task_ids})
+        for task in task_ids:
+            for tier in TIERS:
+                cell = root / name / split / task / tier
+                if not is_cell_complete(cell):
+                    continue
+                per_task[task][tier] = True
+                if label not in kinds:
+                    summary = json.loads((cell / "summary.json").read_text(encoding="utf-8"))
+                    kinds[label] = summary.get("model_kind", "other")
+    if models is None:
+        matrix = {name: row for name, row in matrix.items() if name in kinds}
     return {
         "output_root": str(root),
         "split": split,
-        "models": [spec.name for spec in model_specs],
-        "tasks": [task.name for task in task_specs],
+        "models": list(matrix),
+        "tasks": task_ids,
         "matrix": matrix,
+        "kinds": kinds,
     }
 
 
 def format_status_table(status: Mapping[str, Any]) -> str:
-    models = list(status["models"])
-    tasks = list(status["tasks"])
-    matrix = status["matrix"]
+    tasks = status["tasks"]
+    total = len(tasks) * len(TIERS)
+    completed = defaultdict(list)
+    partial = []
+    for model, cells in status["matrix"].items():
+        done = sum(sum(tiers.values()) for tiers in cells.values())
+        if done == total:
+            completed[status["kinds"][model]].append(model)
+            continue
+        missing = defaultdict(list)
+        for task, tiers in cells.items():
+            absent = [tier for tier, sealed in tiers.items() if not sealed]
+            if absent:
+                missing["both" if len(absent) == 2 else absent[0]].append(task)
+        partial.append(f"  {model}  {done}/{total} cells")
+        for label, ids in missing.items():
+            partial.append(f"    Missing {label}  " + ", ".join(ids))
+
+    count = sum(map(len, completed.values()))
     lines = [
-        f"DCI-Bench Status Matrix (split={status['split']}, root={status['output_root']})",
-        "Legend: OK = lite+full complete | L = lite only | F = full only | -- = pending",
-        "",
+        f"DCI-Bench  {status['split']}  |  Tasks {len(tasks)}  |  Tiers {len(TIERS)}  |  {status['output_root']}",
+        f"Completed systems  {count}  ({total} cells each)",
     ]
-    col_w = max(18, max((len(t) for t in tasks), default=18))
-    header = f"{'Model':28s} | {'Done':>7s} | " + " ".join(f"{t[:6]:>6s}" for t in tasks)
-    lines.append(header)
-    lines.append("-" * len(header))
-    for model in models:
-        cells = matrix[model]
-        done_tasks = sum(1 for t in tasks if cells[t]["lite"] and cells[t]["full"])
-        markers = []
-        for t in tasks:
-            lite, full = cells[t]["lite"], cells[t]["full"]
-            if lite and full:
-                markers.append("  OK  ")
-            elif lite:
-                markers.append("  L   ")
-            elif full:
-                markers.append("  F   ")
-            else:
-                markers.append("  --  ")
-        lines.append(f"{model:28s} | {done_tasks:2d}/{len(tasks):2d}   | " + " ".join(markers))
-    lines.append("")
-    lines.append("Tasks order: " + ", ".join(tasks))
+    labels = {"api_llm": "API", "local_llm": "Local", "reranker": "Reranker", "embedding": "Embedding", "bm25": "Lexical"}
+    for kind in dict.fromkeys([*labels, *completed]):
+        if kind in completed:
+            lines.append(f"  {labels.get(kind, kind):<10} " + ", ".join(completed[kind]))
+    if partial:
+        lines.extend(["", "Incomplete", *partial])
+    if not status["matrix"]:
+        lines.append("No sealed cells found. Use --list-models to see registered backends.")
     return "\n".join(lines)
 
 
@@ -1140,7 +1166,8 @@ def aggregate_reports(
     dest.mkdir(parents=True, exist_ok=True)
     selected_tasks = set(tasks) if tasks is not None else set(DOCUMENT_TASK_IDS)
 
-    cells_by_model: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    endpoints = api_model_endpoints()
+    cells_by_model: dict[str, dict[tuple[str, str], dict[str, Any]]] = defaultdict(dict)
     if root.is_dir():
         for model_dir in sorted(root.iterdir()):
             if not model_dir.is_dir() or model_dir.name.startswith("_"):
@@ -1153,13 +1180,22 @@ def aggregate_reports(
                     continue
                 for tier in ("lite", "full"):
                     cdir = task_dir / tier
-                    if is_cell_complete(cdir):
-                        cells_by_model[model_dir.name].append(
-                            json.loads((cdir / "summary.json").read_text(encoding="utf-8"))
-                        )
+                    if not is_cell_complete(cdir):
+                        continue
+                    cell = json.loads((cdir / "summary.json").read_text(encoding="utf-8"))
+                    name = model_dir.name
+                    if cell.get("model_kind") == "api_llm":
+                        name = display_model_name(name, endpoints.get(name, ""))
+                    # A consolidated result owns this task/tier. Otherwise the first
+                    # sealed source in directory order wins, independent of score.
+                    key = (task_dir.name, tier)
+                    by_cell = cells_by_model[name]
+                    if key not in by_cell or model_dir.name in (name, name.removesuffix("-high")):
+                        by_cell[key] = cell
 
     model_summaries: dict[str, Any] = {}
-    for model_name, cells in sorted(cells_by_model.items()):
+    for model_name, by_cell in sorted(cells_by_model.items()):
+        cells = list(by_cell.values())
         lite_cells = [c for c in cells if c["tier"] == "lite"]
         full_cells = [c for c in cells if c["tier"] == "full"]
         completed_tasks = sorted(
@@ -1170,6 +1206,9 @@ def aggregate_reports(
                 and any(c["task_id"] == t and c["tier"] == "full" for c in cells)
             }
         )
+        # Keep the partial Gemini run visible in --status until its test coverage is complete.
+        if split == "test" and model_name == "gemini-4-hydrogen" and len(completed_tasks) < len(selected_tasks):
+            continue
         model_kind = cells[0].get("model_kind", "unknown")
         model_summaries[model_name] = {
             "model": model_name,

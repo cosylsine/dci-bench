@@ -39,6 +39,31 @@ class CellRunnerTest(unittest.TestCase):
         )
         return root
 
+    def test_status_includes_merged_results_and_lists_missing_tiers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for model, tiers in [("merged-agent", ["lite", "full"]), ("partial", ["lite"]), ("_staging", ["full"])]:
+                for tier in tiers:
+                    cell = cell_dir(root, model, "test", "scientific_zh", tier)
+                    cell.mkdir(parents=True)
+                    (cell / "_COMPLETE").touch()
+                    (cell / "summary.json").write_text('{"model_kind":"api_llm"}')
+                    (cell / "predictions.jsonl").touch()
+            (root / "not-started/test").mkdir(parents=True)
+            args = ["--status", "--split", "test", "--output-root", tmp, "--tasks", "scientific_zh"]
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main(args)
+            text = output.getvalue()
+            self.assertIn("merged-agent", text)
+            self.assertIn("partial  1/2 cells", text)
+            self.assertIn("Missing full  scientific_zh", text)
+            self.assertNotIn("_staging", text)
+            self.assertNotIn("not-started", text)
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main([*args, "--model", "merged-agent", "BM25"])
+            self.assertIn("BM25  0/2 cells", output.getvalue())
+            self.assertNotIn("partial", output.getvalue())
+
     def test_selection_allows_1x1_1xN_Nx1_and_rejects_NxM(self):
         m1 = resolve_model_specs(["BM25"])
         m2 = resolve_model_specs(["BM25", "Qwen3-Embedding-8B"])
@@ -125,6 +150,80 @@ class CellRunnerTest(unittest.TestCase):
             self.assertIn("pr_curve_overall.svg", (report_dir / "report.md").read_text(encoding="utf-8"))
             self.assertTrue((report_dir / "pr_curve_lite.svg").is_file())
             self.assertTrue((report_dir / "pr_curve_full.svg").is_file())
+
+    def test_report_groups_api_relays_without_counting_a_cell_twice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            task = get_task("scientific_zh", data_root=self._make_fake_data_root(root / "data"))
+            runs = root / "runs"
+            dest = root / "report"
+            model = "deepseek-v4.1-flash-1017"
+            sources = [
+                ("deepseek-v4-1-flash-1017-wx", "lite", "d000001"),
+                (model + "-tokenplus", "full", "d000002"),
+                (model + "-tokenplus-low", "lite", "d000001"),
+                (model + "-tokenplus-1-max", "lite", "d000002"),
+                ("glm-5.3-flash-tokenplus-1-low", "lite", "d000001"),
+                ("glm-5.3-flash", "lite", "d000002"),
+                ("glm-5.3-flash-tokenplus", "lite", "d000001"),
+                ("glm-5.3-flash-tokenplus-1-max", "lite", "d000002"),
+                ("gemini-4-hydrogen", "lite", "d000001"),
+                ("deepseek-v4.1-flash-1214-low-tokenplus", "lite", "d000001"),
+                ("deepseek-v4.1-flash-1214-max-tokenplus", "lite", "d000002"),
+            ]
+            for key, tier, doc in sources:
+                write_cell_results(
+                    cell_path=cell_dir(runs, key, "test", task.name, tier),
+                    model=key, model_kind="api_llm", task=task, tier=tier, split="test",
+                    qrels_by_query={"q1": {"d000001": 1.0}},
+                    rows=[{"query_id": "q1", "ranked_doc_ids": [doc]}],
+                )
+            result = aggregate_reports(output_root=runs, report_dir=dest, tasks=[task.name])
+            self.assertEqual(set(result["models"]), {
+                model + "-low", model + "-high", model + "-max",
+                "glm-5.3-flash-low", "glm-5.3-flash-high", "glm-5.3-flash-max",
+                "deepseek-v4.1-flash-1214-low", "deepseek-v4.1-flash-1214-max",
+            })
+            glm_high = result["models"]["glm-5.3-flash-high"]
+            self.assertEqual(glm_high["tasks"]["scientific_zh-lite"]["model"], "glm-5.3-flash")
+            status = collect_status_matrix(output_root=runs, tasks=[task])
+            self.assertIn("gemini-4-hydrogen", status["models"])
+            self.assertEqual(set(status["models"]), set(result["models"]) | {"gemini-4-hydrogen"})
+            row = result["models"][model + "-high"]
+            self.assertEqual(row["completed_tasks"], 1)
+            self.assertEqual(row["overall"]["f1_at_10"], 0.5)
+            self.assertEqual(row["tasks"]["scientific_zh-lite"]["model"], sources[0][0])
+            for path in [dest / "report.md", *dest.glob("*.svg")]:
+                text = path.read_text()
+                self.assertIn(model + "-high", text)
+                self.assertNotIn("gemini-4-hydrogen", text)
+                if path.name != "pr_curve_full.svg":
+                    self.assertIn(model + "-low", text)
+                    self.assertIn(model + "-max", text)
+                    for effort in ("low", "high", "max"):
+                        self.assertIn(f"glm-5.3-flash-{effort}", text)
+                self.assertNotIn("-tokenplus", text)
+                self.assertNotIn("-wx", text)
+
+            args = ["--status", "--split", "test", "--output-root", str(runs),
+                    "--tasks", task.name, "--model", model]
+            with redirect_stdout(io.StringIO()) as output:
+                cli.main(args)
+            self.assertIn("Completed systems  1", output.getvalue())
+            self.assertIn(model, output.getvalue())
+
+            # An already consolidated cell wins over the relay copy, even with a lower score.
+            write_cell_results(
+                cell_path=cell_dir(runs, model, "test", task.name, "lite"),
+                model=model, model_kind="api_llm", task=task, tier="lite", split="test",
+                qrels_by_query={"q1": {"d000001": 1.0}},
+                rows=[{"query_id": "q1", "ranked_doc_ids": ["d000002"]}],
+            )
+            result = aggregate_reports(output_root=runs, report_dir=dest, tasks=[task.name])
+            scores = result["models"][model + "-high"]["overall"]
+            self.assertEqual(scores["cell_count"], 2)
+            self.assertEqual(scores["total_queries"], 2)
+            self.assertEqual(scores["f1_at_10"], 0.0)
 
     def test_cli_forwards_and_validates_neural_batch_sizes(self):
         with patch.object(cli, "execute_plan") as exec_mock, redirect_stdout(io.StringIO()):

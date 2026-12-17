@@ -306,6 +306,20 @@ def translate_provider_settings(
         default_parallel = None if _is_openai_o_series(model_name) else False
         supports_named_tool_choice = True
 
+    elif (provider == "dashscope" and model_name == "qwen/qwen4-max"
+          and urlsplit(base_url).hostname == "api.tokenplus.cn"):
+        # TokenPlus rejects the DashScope-native enable_thinking field.
+        if effort not in {"low", "high", "xhigh"} or thinking_budget is not None:
+            raise ValueError(f"model {model_key!r}: use low/high/xhigh without thinking_budget")
+        thinking_policy = {
+            "mode": "enabled",
+            "evidence": f"TokenPlus Qwen4-Max reasoning_effort={effort}",
+            "extra_body": {**extra, "reasoning_effort": effort},
+        }
+        default_stream = False
+        default_parallel = False
+        supports_named_tool_choice = True
+
     elif provider == "dashscope":
         if effort == "on":
             body: dict[str, Any] = {**extra, "enable_thinking": True}
@@ -606,6 +620,14 @@ def _parse_entry(
         "prices_path": prices_path,
     }
     return metadata, raw_api_key, proxy
+
+
+def api_model_endpoints() -> dict[str, str]:
+    """Read only the key-to-endpoint mapping for offline reports, without resolving credentials."""
+    config = _read_raw_config()
+    if config is None:
+        return {}
+    return {key: row["endpoint"] for key, row in config[1]["models"].items()}
 
 
 def load_api_model_specs(config_path: str | Path | None = None) -> dict[str, Any]:

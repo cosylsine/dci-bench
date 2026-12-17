@@ -253,6 +253,16 @@ class ApiConfigTests(unittest.TestCase):
                 thinking_effort="high",
             )
 
+    def test_tokenplus_qwen4_max_uses_effort_without_enable_thinking(self):
+        settings = translate_provider_settings(
+            model_key="qwen4-max",
+            provider="dashscope",
+            model_name="qwen/qwen4-max",
+            base_url="https://api.tokenplus.cn/v1",
+            thinking_effort="high",
+        )
+        self.assertEqual(settings["thinking_policy"]["extra_body"], {"reasoning_effort": "high"})
+
     def test_zhipu_gateway_model_preserves_provider_and_thinking_controls(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = _sample_config()
