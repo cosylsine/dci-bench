@@ -1,14 +1,22 @@
 # DCI-Bench 离线实验分析
 
-[单文件交互门户](../../results/analysis/test16-20261212/reports/latest/index.html) · [无脚本阅读版](../../results/analysis/test16-20261212/reports/latest/reader.html) · [中文报告](../../results/analysis/test16-20261212/reports/latest/report.md) · [批次与历史轮次](../../results/analysis/README.md)
+[单文件交互门户](../../results/analysis/test24-20261217/reports/latest/index.html) · [无脚本阅读版](../../results/analysis/test24-20261217/reports/latest/reader.html) · [中文报告](../../results/analysis/test24-20261217/reports/latest/report.md) · [批次与历史轮次](../../results/analysis/README.md)
 
-这套命令只读已有评测结果、冻结题库和封存标注。分析不会发起模型请求、启动或恢复评测，也不会回写题库。当前批次 `test16-20261212` 覆盖 16 个模型、20 项 test 任务、两档候选池与 32,000 次执行。9 个 LLM 的 18,000 次回答中抽取了 1,800 条轨迹，覆盖 44,738 步。每项抽 5 题，保留 9 个模型和两档的配对。
+这套命令只读已有评测结果、冻结题库和封存标注。分析不会发起模型请求、启动或恢复评测，也不会回写题库。当前批次 `test24-20261217` 覆盖 24 个系统、20 项 test 任务、两档候选池与 48,000 次执行。17 个 LLM 的 34,000 次回答中抽取了 3,400 条轨迹，覆盖 98,452 步。每项抽 5 题，保留 17 个模型和两档的配对。
 
 | 读者 | 从哪里看 | 建议一起核对 |
 |---|---|---|
-| 项目负责人 | [总览](../../results/analysis/test16-20261212/reports/latest/index.html#overview) 与 [分组榜单](../../results/analysis/test16-20261212/reports/latest/index.html#leaderboard) | 比较 F1@10、F1@Avg-K、Oracle-K F1 和 nDCG@10，留意平均返回篇数 |
-| 模型与 Agent 研发 | [返回窗口和规模变化](../../results/analysis/test16-20261212/reports/latest/index.html#window) 与 [轨迹](../../results/analysis/test16-20261212/reports/latest/index.html#trajectories) | 对照截断损失、意图信度、失败与成本 |
-| 评测维护 | [题库复查台](../../results/analysis/test16-20261212/reports/latest/index.html#review) | 并排核对题干、首选正文和计分正文，再决定是否需要人工复审 |
+| 项目负责人 | [总览](../../results/analysis/test24-20261217/reports/latest/index.html#overview) 与 [分组榜单](../../results/analysis/test24-20261217/reports/latest/index.html#leaderboard) | 比较 F1@10、F1@Avg-K、Oracle-K F1 和 nDCG@10，留意平均返回篇数 |
+| 模型与 Agent 研发 | [返回窗口和规模变化](../../results/analysis/test24-20261217/reports/latest/index.html#window) 与 [轨迹](../../results/analysis/test24-20261217/reports/latest/index.html#trajectories) | 对照截断损失、意图信度、失败与成本 |
+| 评测维护 | [题库复查台](../../results/analysis/test24-20261217/reports/latest/index.html#review) | 并排核对题干、首选正文和计分正文，再决定是否需要人工复审 |
+
+[项目总体进展](../latest/index.html) · [工具与意图](../../results/analysis/test24-20261217/reports/latest/reader.html) · [轨迹对比与回放](../../results/analysis/test24-20261217/trajectory-styles/report.html) · [轨迹与得分](../../results/analysis/test24-20261217/trajectory-outcomes/report.html)
+
+本批沿用上批 38,000 次执行和 2,400 条已标注轨迹。新增 DeepSeek 1017 和 GLM 5.3 Flash 的 Low、Max 档，以及 qwen4-max。每组新增 2,000 次执行、200 条抽样轨迹。见[分档同题比较](../../results/analysis/test24-20261217/delta/effort.json)。新增意图标注使用脚本辅助，详见[复算说明](../../results/analysis/test24-20261217/reproduce/README.md)。
+
+两版 DeepSeek High 可查[同题同档比较](../../results/analysis/test24-20261217/delta/comparison.json)与[截短前后的逐题得分](../../results/analysis/test24-20261217/delta/pairs.jsonl)。GLM High 保留 WX 的 1,963 份有效清单，用 TokenPlus 补齐 31 份缺失，替换 6 份无效回答，详见[逐题来源](../../results/runs/glm-5.3-flash/provenance.json)。
+
+DeepSeek 1017 High 原有 [23 条无效执行](../../results/analysis/test18-20261214-r2/delta/deepseek-failures.csv)，只补跑日志证实磁盘写满的 [4 条 Lite 执行](../../results/analysis/test18-20261214-r2/delta/disk4.json)。4 条均有效，其余 19 条按零分计。原始记录留在 `results/runs`，本批统计读取 `results/runs/_releases/test24-20261217`，每题每档只计一次。
 
 ## 单文件阅读与语雀内嵌
 
@@ -26,12 +34,12 @@
 
 ```bash
 analysis=results/analysis
-batch="$analysis/test16-20261212"
+batch="$analysis/test24-20261217"
 python -m dci_bench.analysis status --analysis-dir "$batch"
 python -m dci_bench.analysis run --analysis-dir "$batch" --workers 4
-python -m dci_bench.analysis merge --analysis-dir "$batch" --previous "$analysis/pilot-20261211"
+python -m dci_bench.analysis merge --analysis-dir "$batch" --previous "$analysis/test19-20261215"
 python -m dci_bench.analysis validate --analysis-dir "$batch"
-python -m dci_bench.analysis export-portal --analysis-dir "$batch" --previous "$analysis/pilot-20261211"
+python -m dci_bench.analysis export-portal --analysis-dir "$batch" --previous "$analysis/test19-20261215"
 ```
 
 `status` 核对快照内部、工作计划、标注链和作业，`run`、`merge`、`validate` 还会复核原始输入。已有作业按依赖哈希复用。中断后将 `run` 换成 `resume`，可用 `--work-id analysis-H` 只补一个模块。完整合并会发布带清单的独立报告并更新相对链接 `reports/latest`。相同依赖再次合并会校验已发布内容。`export-portal` 使用同一合并过程，返回门户路径。标注未齐会阻塞 C，只有显式指定 `merge --allow-partial` 才导出带缺口说明的报告，不能取代完整入口。
@@ -41,17 +49,17 @@ python -m dci_bench.analysis export-portal --analysis-dir "$batch" --previous "$
 下列检查在仓库根目录运行。`verify_release.py` 专用于本批次，从封存的执行记录独立复算主榜，再检查两份入口、报告、门户、证据与数据表。最后两条浏览器测试需要 Node.js、可解析的 `playwright-core` 包和 Chromium（用 `CHROMIUM_PATH` 指定可执行文件）。检查会把门户单独放到空目录，另测仅提供该文件的 HTTP 服务、带异域基址的沙箱 `iframe srcdoc` 和禁用脚本的阅读模式。内嵌测试在本机模拟，不会向语雀上传数据。
 
 ```bash
-batch=results/analysis/test16-20261212
+batch=results/analysis/test24-20261217
 pytest tests/analysis -q
-PYTHONPATH=. python tests/analysis/verify_release.py "$batch"
-(cd "$batch/rounds/04-encyclopedia-finance-science-software" && sha256sum --check checks/retained.sha256)
+PYTHONPATH=. python "$batch/reproduce/verify_release.py" "$batch"
+(cd "$batch/exports" && sha256sum --check SHA256SUMS)
 node tests/analysis/check_charts.cjs "$batch/reports/latest"
 node tests/analysis/check_portal.cjs "$batch/reports/latest"
 ```
 
 ## 导入勘误与发现
 
-英文企业题 `expertwritten/165` 的第 15 步已由[原始勘误](../../results/analysis/test16-20261212/rounds/01-english/corrected/correction.json)转为[封存勘误](../../results/analysis/test16-20261212/amendments/)。框架核验并应用更正，原始双人一致率取自更正前的独立判断。新勘误须按[协议](protocol.md)准备并导入。
+英文企业题 `expertwritten/165` 的第 15 步已由[原始勘误](../../results/analysis/test16-20261212/rounds/01-english/corrected/correction.json)转为[封存勘误](../../results/analysis/test24-20261217/amendments/)。框架核验并应用更正，原始双人一致率取自更正前的独立判断。新勘误须按[协议](protocol.md)准备并导入。
 
 ```bash
 python -m dci_bench.analysis import-amendment --analysis-dir "$batch" --file amendment.json
@@ -60,7 +68,7 @@ python -m dci_bench.analysis import-finding --analysis-dir "$batch" --file findi
 
 ## 增加结果与复用旧标注
 
-新研究用空目录。先查[本批选择](../../results/analysis/test16-20261212/snapshot-request.json)，再定模型、任务和 split。下面以已完成评测的三项英文任务为例。
+新研究用空目录。先查[本批选择](../../results/analysis/test24-20261217/snapshot-request.json)，再定模型、任务和 split。下面以已完成评测的三项英文任务为例。
 
 ```bash
 analysis=results/analysis
@@ -70,7 +78,7 @@ python -m dci_bench.analysis snapshot \
   --tasks argumentation_en enterprise_en web_en --split test \
   --out "$next" --cache-dir "$analysis/_cache"
 python -m dci_bench.analysis plan --analysis-dir "$next" --workers 3 --sample-queries 5 --seed 42
-python -m dci_bench.analysis reuse-annotations --analysis-dir "$next" --previous "$analysis/test16-20261212"
+python -m dci_bench.analysis reuse-annotations --analysis-dir "$next" --previous "$analysis/test24-20261217"
 python -m dci_bench.analysis status --analysis-dir "$next"
 ```
 
@@ -81,7 +89,7 @@ python -m dci_bench.analysis import-annotation --analysis-dir "$next" --file pri
 python -m dci_bench.analysis import-annotation --analysis-dir "$next" --kind review --file review.json
 python -m dci_bench.analysis import-annotation --analysis-dir "$next" --kind adjudication --file adjudication.json
 python -m dci_bench.analysis resume --analysis-dir "$next" --workers 3
-python -m dci_bench.analysis merge --analysis-dir "$next" --previous "$analysis/test16-20261212"
+python -m dci_bench.analysis merge --analysis-dir "$next" --previous "$analysis/test24-20261217"
 python -m dci_bench.analysis validate --analysis-dir "$next"
 ```
 

@@ -2,29 +2,37 @@
 
 Benchmark for evaluating LLM **Direct Corpus Interaction (DCI)** capabilities — measuring how language models autonomously search, read, and rank evidence across raw document workspaces and code repositories without opaque vector-RAG abstractions.
 
-- **Interactive Progress Showcase (2026-12-10 · 16-System Standalone HTML)**: [docs/latest/index.html](docs/latest/index.html)
+- **Interactive Progress Showcase (2026-12-17 · 24-System Standalone HTML)**: [docs/latest/index.html](docs/latest/index.html)
 - **20-Task Suite & Cell-by-Cell Guide**: [docs/benchmark.md](docs/benchmark.md)
 - **Evaluation Metrics & PR/Iso-F1 Scheme**: [docs/metrics.md](docs/metrics.md)
 - **Neural & Lexical Baselines**: [docs/neural_baselines.md](docs/neural_baselines.md)
 - **Model Adapters & Remote API Boundaries**: [docs/model_adapters.md](docs/model_adapters.md)
 - **Protocol & Frozen Runtime**: [docs/protocol.md](docs/protocol.md) · [docs/frozen_runtime.md](docs/frozen_runtime.md)
-- **Aggregated Current Report**: [results/reports/current/report.md](results/reports/current/report.md)
+- **Aggregated Current Report**: [results/analysis/test24-20261217/aggregate/report.md](results/analysis/test24-20261217/aggregate/report.md)
 - **Reproducible Experiment Analysis (Modules A–H & Portal)**: [docs/analysis/README.md](docs/analysis/README.md)
 
 ---
 
-## Latest Evaluation Results (20-Task Full Suite · 16 Systems)
+## Latest Evaluation Results (20-Task Full Suite · 24 Systems)
 
-All **16 systems** below (3 remote API agents, 6 local open-weight LLM agents, 3 rerankers, 3 embeddings, and BM25) were evaluated on the complete `dci_bench_v1` suite (**20 tasks**, 10 domains × EN/ZH) over the exact same **1,000 unique `test` queries** (20 tasks × 50 queries × 2 nested candidate tiers = **2,000 executions per system**, **32,000 executions total**, mean **2.52** gold positives per query). Invalid/failed executions are scored `0.0` in macro averages, while `Avg. K` is computed over valid outputs.
+All **24 systems** below (11 remote API agents, 6 local open-weight LLM agents, 3 rerankers, 3 embeddings, and BM25) were evaluated on the complete `dci_bench_v1` suite (**20 tasks**, 10 domains × EN/ZH) over the exact same **1,000 unique `test` queries** (20 tasks × 50 queries × 2 nested candidate tiers = **2,000 executions per system**, **48,000 executions total**, mean **2.52** gold positives per query). Invalid/failed executions are scored `0.0` in macro averages, while `Avg. K` is computed over valid outputs.
 
 | System | Kind | F1@10 ★ | F1@Avg-K | Oracle-K F1 | nDCG@10 | Recall@10 | Avg. K | Valid Rate |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **gpt-6-luna** | `api_llm` | **48.40%** | 53.57% | 56.30% | 63.47% | 66.35% | 4.41 | 100.00% |
 | **gpt-6.1-terra** | `api_llm` | 44.14% | **57.92%** | **61.53%** | **71.03%** | 76.79% | 6.69 | 100.00% |
+| **qwen4-max** | `api_llm` | 43.94% | 55.72% | 59.54% | 69.28% | 75.15% | 6.37 | 99.85% |
+| **deepseek-v4.1-flash-1017-max** | `api_llm` | 43.06% | 54.57% | 58.23% | 68.40% | 74.71% | 6.90 | 96.10% |
+| **deepseek-v4.1-flash-1017-high** | `api_llm` | 41.54% | 54.63% | 58.69% | 69.43% | 76.06% | 7.16 | 99.05% |
 | **gemma-4-31B-it** | `local_llm` | 41.52% | 45.08% | 46.92% | 51.63% | 51.97% | 3.44 | 96.50% |
+| **deepseek-v4.1-flash-1017-low** | `api_llm` | 40.95% | 54.77% | 58.84% | 69.52% | 76.04% | 7.27 | 99.30% |
+| **glm-5.3-flash-max** | `api_llm` | 40.25% | 53.46% | 57.64% | 67.95% | 74.22% | 7.16 | 98.90% |
+| **glm-5.3-flash-high** | `api_llm` | 40.01% | 52.00% | 55.48% | 65.78% | 71.61% | 6.66 | 100.00% |
 | **Qwen3.8-27B** | `local_llm` | 39.89% | 49.86% | 53.04% | 61.61% | 65.40% | 5.81 | 98.25% |
 | **qwen3.8-flash** | `api_llm` | 38.79% | 54.37% | 58.88% | 69.86% | **77.07%** | 7.68 | 98.15% |
 | **Qwen4-35B-A3B** | `local_llm` | 38.68% | 52.72% | 56.14% | 66.47% | 72.54% | 7.14 | 97.90% |
+| **glm-5.3-flash-low** | `api_llm` | 38.25% | 48.33% | 51.77% | 60.44% | 64.73% | 6.15 | 99.00% |
+| **deepseek-v4.1-flash-1214-high** | `api_llm` | 36.83% | 53.60% | 58.22% | 69.38% | 76.75% | 8.14 | 99.95% |
 | **Qwen3.6-35B-A3B** | `local_llm` | 34.58% | 45.71% | 48.64% | 58.42% | 64.30% | 7.09 | 94.20% |
 | **MiniCPM5-15B-A2.5B** | `local_llm` | 29.87% | 40.61% | 43.21% | 53.03% | 59.38% | 7.91 | 89.85% |
 | **Nemotron-3.5-Rerank-8B** | `reranker` | 25.58% | 48.43% | 52.26% | 66.56% | 75.54% | 10.00 | 100.00% |
@@ -34,9 +42,15 @@ All **16 systems** below (3 remote API agents, 6 local open-weight LLM agents, 3
 | **gemma-4-E4B-it** | `local_llm` | 23.33% | 24.67% | 25.74% | 28.86% | 28.47% | 2.97 | 98.05% |
 | **Qwen3-Embedding-8B** | `embedding` | 22.58% | 42.02% | 46.10% | 59.05% | 68.64% | 10.00 | 100.00% |
 | **jina-embeddings-v5-text-small** | `embedding` | 21.35% | 37.11% | 40.96% | 54.71% | 64.97% | 10.00 | 100.00% |
-| **BM25** (`k1=1.2, b=0.75`) | `bm25` | 13.99% | 22.12% | 23.40% | 35.07% | 45.34% | 10.00 | 100.00% |
+| **BM25** | `bm25` | 13.99% | 22.12% | 23.40% | 35.07% | 45.34% | 10.00 | 100.00% |
 
-See [docs/metrics.md](docs/metrics.md) for the complete evaluation scheme (`F1@10`, `F1@Avg-K`, `Oracle-K F1 / R-Precision`, `nDCG@10`, `Recall@10`, `Avg. K` vs `Avg. Gold K`, and PR curves with Iso-F1 contours), [docs/latest/index.html](docs/latest/index.html) for the standalone visual showcase, and [docs/analysis/README.md](docs/analysis/README.md) for the reproducible offline analysis batch (`test16-20261212`, covering all 32,000 executions and 1,800 annotated trajectories / 44,738 steps).
+The [matched comparisons](results/analysis/test24-20261217/delta/effort.json) cover both candidate pools. Moving from Low to Max improved F1@10 by 2.11 points for DeepSeek 1017 and 2.00 for GLM. DeepSeek gained most on questions with one reference document. GLM gained most on questions with several. Qwen4-Max ranked third, 0.20 points behind GPT-6.1 Terra.
+
+The historical comparison of DeepSeek V4.1 Flash 1017 and 1214 uses High for both versions. The [paired comparison](results/analysis/test24-20261217/delta/comparison.json) covers the same 2,000 query and pool combinations. One 1214 execution reached the context limit and scored zero. Of the [23 initially invalid 1017 runs](results/analysis/test18-20261214-r2/delta/deepseek-failures.csv), [four confirmed disk failures](results/analysis/test18-20261214-r2/delta/disk4.json) were rerun once each. All four produced valid results. The other 19 count as zero. `glm-5.3-flash-high` combines 1,963 valid WX runs and 37 TokenPlus runs covering 31 missing and six invalid WX runs. [Sample provenance](results/runs/glm-5.3-flash/provenance.json) records which result was used for each query and tier.
+
+[Tool use and intent](results/analysis/test24-20261217/reports/latest/reader.html) · [Trajectory comparison](results/analysis/test24-20261217/trajectory-styles/report.html) · [Trajectory outcomes](results/analysis/test24-20261217/trajectory-outcomes/report.html)
+
+See [docs/metrics.md](docs/metrics.md) for the complete evaluation scheme (`F1@10`, `F1@Avg-K`, `Oracle-K F1 / R-Precision`, `nDCG@10`, `Recall@10`, `Avg. K` vs `Avg. Gold K`, and PR curves with Iso-F1 contours), [docs/latest/index.html](docs/latest/index.html) for the standalone visual showcase, and [docs/analysis/README.md](docs/analysis/README.md) for the reproducible offline analysis batch (`test24-20261217`, covering all 48,000 executions and 3,400 annotated trajectories / 98,452 steps).
 
 ---
 
@@ -103,7 +117,8 @@ export DCI_DATA_ROOT=/path/to/dci_bench_v1
 # List all 20 tasks, 13 built-in models, and any configured remote API models
 python -m dci_bench --list-tasks --list-models
 
-# View the model x task test completion matrix under results/runs/
+# Group completed systems by type and list missing tasks for partial results.
+# Add --model NAME to check a specific model, including one with no completed cells.
 python -m dci_bench --status --split test
 ```
 
@@ -119,8 +134,8 @@ python -m dci_bench --models BM25 Qwen3-Embedding-8B jina-embeddings-v5-text-sma
 # Local LLM on 4 x RTX 5090 (Frozen RootFS sandbox enabled automatically)
 python -m dci_bench --models gemma-4-31B-it --tasks enterprise_zh scientific_zh --split test --concurrency 8 --execute
 
-# Aggregate all completed cells into Markdown, JSON, and PR+Iso-F1 SVGs
-python -m dci_bench --report --split test --report-dir results/reports/current
+# Reproduce the 24-system comparison using the published selection
+python -m dci_bench --report --split test --output-root results/runs/_releases/test24-20261217 --report-dir results/reports/recomputed
 ```
 
 Python interface:
@@ -160,14 +175,14 @@ The read-only offline analysis suite (`python -m dci_bench.analysis`) consumes s
 
 ```bash
 analysis=results/analysis
-batch="$analysis/test16-20261212"
+batch="$analysis/test24-20261217"
 
 # Inspect, recompute, merge against a prior batch, validate, and export the portal
 python -m dci_bench.analysis status --analysis-dir "$batch"
 python -m dci_bench.analysis run --analysis-dir "$batch" --workers 4
-python -m dci_bench.analysis merge --analysis-dir "$batch" --previous "$analysis/pilot-20261211"
+python -m dci_bench.analysis merge --analysis-dir "$batch" --previous "$analysis/test19-20261215"
 python -m dci_bench.analysis validate --analysis-dir "$batch"
-python -m dci_bench.analysis export-portal --analysis-dir "$batch" --previous "$analysis/pilot-20261211"
+python -m dci_bench.analysis export-portal --analysis-dir "$batch" --previous "$analysis/test19-20261215"
 
 # Initialize a new study batch and reuse matching sealed annotations
 python -m dci_bench.analysis snapshot --models gpt-6-luna gpt-6.1-terra BM25 Qwen3-Embedding-8B \
@@ -196,7 +211,7 @@ scripts/
 results/
   runs/<model>/<split>/<task>/<tier>/   # Canonical sealed cell outputs
   reports/current/                      # Main comparison report & PR+Iso-F1 SVGs
-  analysis/                             # Archived offline analysis batches (e.g., test16-20261212)
+  analysis/                             # Archived offline analysis batches (e.g., test24-20261217)
   frozen-runtime/                       # Frozen RootFS release-v2 bundle
 tests/                  # Organized by analysis/, models/, runner/, runtime/, scoring/, tasks/
 docs/                   # Active specs, metrics, model_adapters.md, analysis/, and latest/ showcase

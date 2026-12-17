@@ -135,7 +135,7 @@ Remote vendor APIs (and OpenAI-compatible relays) are registered in a gitignored
    python -m dci_bench --model gpt-6-luna --tasks scientific_zh --split test --tiers lite --max-queries 5 --concurrency 4 --execute
    python -m dci_bench --model gpt-5 --split test --concurrency 4 --execute
    python -m dci_bench --status --split test
-   python -m dci_bench --report --split test --report-dir results/reports/current
+   python -m dci_bench --report --split test --output-root results/runs/_releases/test24-20261217 --report-dir results/reports/recomputed
    ```
 
    Passing `--max-queries N` (or `--limit N`) for `api_llm` models isolates output under `results/runs/_debug/<model>/...` without writing official cells, prints per-query output/token stats plus extrapolated `test` token/cost projections, and accepts optional `--prices <price_quote.json>` for CNY cost calculation.
