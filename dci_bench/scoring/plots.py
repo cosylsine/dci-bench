@@ -4,43 +4,35 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from html import escape
+from math import ceil, cos, dist, radians, sin
 from pathlib import Path
 from typing import Any
 
 
-_PALETTE = (
-    "#2563eb",
-    "#059669",
-    "#d97706",
-    "#7c3aed",
-    "#dc2626",
-    "#0891b2",
-    "#be185d",
-    "#4f46e5",
-    "#0f766e",
-    "#b45309",
-    "#334155",
-)
+_PALETTE = ("#2563eb", "#00856b", "#dd7212", "#8654cf", "#ce3867", "#0897b6", "#8c593e")
 
 
-def _iso_f1_polyline(f1: float, x0: float, y0: float, width: float, height: float) -> tuple[str, tuple[float, float]] | None:
-    """Compute SVG polyline points for F1 = 2PR / (P + R) inside [0, 1]^2."""
-    min_r = f1 / (2.0 - f1) + 1e-4
-    if min_r >= 1.0:
-        return None
-    pts: list[tuple[float, float]] = []
-    steps = 80
-    for i in range(steps + 1):
-        r = min_r + (1.0 - min_r) * (i / steps)
-        p = (f1 * r) / (2.0 * r - f1)
-        if 0.0 <= p <= 1.0:
-            sx = x0 + r * width
-            sy = y0 + height - p * height
-            pts.append((sx, sy))
-    if len(pts) < 2:
-        return None
-    points_attr = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
-    return points_attr, pts[-1]
+def _label_position(
+    point: tuple[float, float],
+    occupied: list[tuple[float, float]],
+    labels: list[tuple[float, float]],
+    bounds: tuple[float, float, float, float],
+) -> tuple[float, float]:
+    """Find a nearby free spot for the number without moving the measurement."""
+    x, y = point
+    left, top, right, bottom = bounds
+    for radius in (22, 32, 44, 58, 76):
+        # Prefer horizontal and vertical leaders before trying diagonals.
+        for degrees in (0, 180, -90, 90, 30, -30, 150, -150, 60, -60, 120, -120):
+            angle = radians(degrees)
+            pos = x + radius * cos(angle), y + radius * sin(angle)
+            if not (left + 12 <= pos[0] <= right - 12 and top + 12 <= pos[1] <= bottom - 12):
+                continue
+            if any(dist(pos, other) < 25 for other in labels):
+                continue
+            if all(dist(pos, other) >= 16 for other in occupied):
+                return pos
+    return point
 
 
 def render_pr_iso_f1_svg(
@@ -51,120 +43,182 @@ def render_pr_iso_f1_svg(
     output_path: str | Path | None = None,
     iso_levels: Sequence[float] = (0.2, 0.4, 0.6, 0.8),
 ) -> str:
-    """Render a standalone SVG Precision-Recall chart with Iso-F1 dashed contours.
+    """Plot baseline PR curves and agent points with a shared, numbered score table.
 
-    Args:
-        baselines: Sequence of ``{"name": str, "curve": [{"k": int, "recall": float, "precision": float}, ...]}``.
-        agents: Sequence of ``{"name": str, "recall": float, "precision": float, "f1": float (optional)}``.
-        title: Chart title.
-        output_path: Optional file path to write the SVG text to.
-        iso_levels: Background F1 contour levels.
+    Each baseline has a name and a curve of points with k, recall and precision.
+    Agents have a name, recall and precision. Optional f1 values are query means,
+    distinct from the harmonic mean of the plotted coordinates.
     """
-    svg_w, svg_h = 900, 560
-    plot_x, plot_y = 80, 62
-    plot_w, plot_h = 540, 420
-    legend_x = plot_x + plot_w + 26
-
-    lines: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{svg_w}" height="{svg_h}" viewBox="0 0 {svg_w} {svg_h}" style="font-family: system-ui, -apple-system, sans-serif; background: #ffffff;">',
-        f'  <text x="{plot_x + plot_w / 2:.1f}" y="34" text-anchor="middle" font-size="16" font-weight="600" fill="#111827">{escape(title)}</text>',
-        f'  <rect x="{plot_x}" y="{plot_y}" width="{plot_w}" height="{plot_h}" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.2"/>',
+    curves = [
+        (str(entry["name"]), sorted(entry["curve"], key=lambda pt: int(pt["k"])))
+        for entry in baselines
+        if entry.get("curve")
     ]
-
-    # Grid lines and ticks
-    for idx in range(6):
-        frac = idx * 0.2
-        gx = plot_x + frac * plot_w
-        gy = plot_y + plot_h - frac * plot_h
-        lines.append(f'  <line x1="{gx:.1f}" y1="{plot_y}" x2="{gx:.1f}" y2="{plot_y + plot_h}" stroke="#e5e7eb" stroke-width="1"/>')
-        lines.append(f'  <line x1="{plot_x}" y1="{gy:.1f}" x2="{plot_x + plot_w}" y2="{gy:.1f}" stroke="#e5e7eb" stroke-width="1"/>')
-        lines.append(f'  <text x="{gx:.1f}" y="{plot_y + plot_h + 20}" text-anchor="middle" font-size="11" fill="#4b5563">{frac:.1f}</text>')
-        lines.append(f'  <text x="{plot_x - 10}" y="{gy + 4:.1f}" text-anchor="end" font-size="11" fill="#4b5563">{frac:.1f}</text>')
-
-    lines.append(f'  <text x="{plot_x + plot_w / 2:.1f}" y="{plot_y + plot_h + 46}" text-anchor="middle" font-size="13" font-weight="500" fill="#1f2937">Recall</text>')
-    lines.append(f'  <text x="24" y="{plot_y + plot_h / 2:.1f}" text-anchor="middle" font-size="13" font-weight="500" fill="#1f2937" transform="rotate(-90 24 {plot_y + plot_h / 2:.1f})">Precision</text>')
-
-    # Iso-F1 contours
-    for f1 in iso_levels:
-        contour = _iso_f1_polyline(float(f1), plot_x, plot_y, plot_w, plot_h)
-        if contour is None:
-            continue
-        pts_attr, (lx, ly) = contour
-        lines.append(
-            f'  <polyline fill="none" stroke="#9ca3af" stroke-width="1.1" stroke-dasharray="5,4" points="{pts_attr}"/>'
-        )
-        lines.append(
-            f'  <text x="{lx - 4:.1f}" y="{max(plot_y + 12, ly - 5):.1f}" text-anchor="end" font-size="10" fill="#6b7280">F1={f1:.1f}</text>'
-        )
+    points = [pt for _, curve in curves for pt in curve] + list(agents)
+    # Keep the 0.8 contour in view and use the full axis for higher precisions.
+    peak = max((float(pt["precision"]) for pt in points), default=0.0)
+    max_p = 1.0 if peak > 0.8 or max(iso_levels, default=0) > 0.8 else 0.8
+    left, top, right = 72, 94, 784
+    row_height = 30
+    bottom = top + max(530, row_height * (len(curves) + len(agents)) + 78)
+    table_x = right + 34
+    longest_name = max((len(str(item["name"])) for item in [*baselines, *agents]), default=0)
+    name_width = max(320, 8 * longest_name)
+    width = table_x + 42 + name_width + 264
+    columns = (width - 205, width - 110, width - 30)
+    height = bottom + 68
 
     def to_xy(recall: float, precision: float) -> tuple[float, float]:
-        r = max(0.0, min(1.0, float(recall)))
-        p = max(0.0, min(1.0, float(precision)))
-        return plot_x + r * plot_w, plot_y + plot_h - p * plot_h
+        recall = max(0.0, min(1.0, float(recall)))
+        precision = max(0.0, min(1.0, float(precision)))
+        return left + recall * (right - left), bottom - precision / max_p * (bottom - top)
 
-    legend_items: list[tuple[str, str, str]] = []
-    color_idx = 0
+    endpoints = {(int(curve[0]["k"]), int(curve[-1]["k"])) for _, curve in curves}
+    first, last = "first k", "last k"
+    if len(endpoints) == 1:
+        start_k, end_k = endpoints.pop()
+        first, last = f"k = {start_k}", f"k = {end_k}"
 
-    # Baselines: k=1..10 curves
-    for entry in baselines:
-        color = _PALETTE[color_idx % len(_PALETTE)]
-        color_idx += 1
-        name = str(entry["name"])
-        curve = sorted(entry.get("curve", []), key=lambda pt: int(pt["k"]))
-        if not curve:
+    guide = []
+    if agents:
+        guide.append("Numbered dots show agents.")
+    if curves:
+        guide.append(f"Baseline curves run from {first} (circle) to {last} (square).")
+
+    lines = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" '
+        'font-family="system-ui, sans-serif" font-size="14" fill="#172e48">',
+        f"<title>{escape(title)}</title>",
+        "<style>"
+        "text { font-variant-numeric: tabular-nums }"
+        ".series:nth-child(even) .row { fill: #f4f7fa }"
+        ".series:hover .row { fill: #dcecff }"
+        ".series:hover .badge { fill: #b34010 }"
+        ".series:hover .trace { stroke-width: 4 }"
+        ".series:hover .marker { stroke: #101c30; stroke-width: 2 }"
+        "</style>",
+        '<rect width="100%" height="100%" fill="white"/>',
+        f'<text x="{left}" y="35" font-size="23" font-weight="700">{escape(title)}</text>',
+        f'<text x="{left}" y="64" fill="#51647a">{" ".join(guide)}</text>',
+        f'<rect x="{left}" y="{top}" width="{right - left}" height="{bottom - top}" fill="#f8fafc"/>',
+    ]
+    for tick in range(11):
+        x = left + tick / 10 * (right - left)
+        lines.append(f'<path d="M{x:.1f} {top} V{bottom}" stroke="#dfe6ed"/>')
+        lines.append(f'<text x="{x:.1f}" y="{bottom + 23}" text-anchor="middle">{tick * 10}%</text>')
+        if tick / 10 <= max_p:
+            y = bottom - tick / 10 / max_p * (bottom - top)
+            lines.append(f'<path d="M{left} {y:.1f} H{right}" stroke="#dfe6ed"/>')
+            lines.append(f'<text x="{left - 10}" y="{y + 5:.1f}" text-anchor="end">{tick * 10}%</text>')
+    lines.extend(
+        [
+            f'<text x="{(left + right) / 2}" y="{bottom + 51}" text-anchor="middle" font-weight="600">Recall</text>',
+            f'<text transform="translate(18 {(top + bottom) / 2}) rotate(-90)" text-anchor="middle" font-weight="600">Precision</text>',
+        ]
+    )
+
+    # Solve P = F1 * R / (2R - F1), starting where the contour enters the plot.
+    for level in iso_levels:
+        if not 0 < level < 2 * max_p / (1 + max_p):
             continue
+        start = level * max_p / (2 * max_p - level)
+        contour = []
+        for i in range(101):
+            r = start + (1 - start) * i / 100
+            x, y = to_xy(r, level * r / (2 * r - level))
+            contour.append(f"{x:.1f},{y:.1f}")
+        lines.append(
+            f'<polyline points="{" ".join(contour)}" fill="none" stroke="#97a7ba" stroke-width="1.3" stroke-dasharray="5 5"/>'
+        )
+        lines.append(
+            f'<text x="{right - 7}" y="{y + 16:.1f}" text-anchor="end" font-size="13" fill="#61758b">F1={level:.1f}</text>'
+        )
+
+    def table_heading(y: int, label: str) -> None:
+        lines.append(f'<g font-weight="600"><text x="{table_x}" y="{y}">{label}</text>')
+        for x, column in zip(columns, ("Recall", "Precision", "F1")):
+            lines.append(f'<text x="{x}" y="{y}" text-anchor="end">{column}</text>')
+        lines.append(f'<path d="M{table_x} {y + 10} H{width - 24}" stroke="#b9c6d6"/></g>')
+
+    def table_row(y: int, name: str, pt: Mapping[str, Any]) -> None:
+        lines.append(
+            f'<rect class="row" x="{table_x}" y="{y - 15}" width="{width - table_x - 24}" height="{row_height}" fill="white"/>'
+        )
+        lines.append(f'<text x="{table_x + 42}" y="{y + 5}">{escape(name)}</text>')
+        for x, key in zip(columns, ("recall", "precision", "f1")):
+            value = f"{pt[key]:.2%}" if key in pt else "—"
+            lines.append(f'<text x="{x}" y="{y + 5}" text-anchor="end">{value}</text>')
+
+    def number(x: float, y: float, index: int) -> str:
+        return (
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="11" class="badge" fill="#193755" stroke="white" stroke-width="1.5"/>'
+            f'<text x="{x:.1f}" y="{y + 4.5:.1f}" text-anchor="middle" fill="white" font-size="12" font-weight="700">{index}</text>'
+        )
+
+    agent_points = [to_xy(pt["recall"], pt["precision"]) for pt in agents]
+    occupied = agent_points.copy()
+    lines.append("<g>")
+    row_y = top + 6
+    if curves:
+        table_heading(row_y, f"Baselines at {last}")
+    for i, (name, curve) in enumerate(curves):
+        row_y += row_height
+        color = _PALETTE[i % len(_PALETTE)]
         coords = [to_xy(pt["recall"], pt["precision"]) for pt in curve]
-        pts_attr = " ".join(f"{x:.1f},{y:.1f}" for x, y in coords)
-        lines.append(f'  <polyline fill="none" stroke="{color}" stroke-width="2.2" points="{pts_attr}"/>')
-        for pt, (sx, sy) in zip(curve, coords):
-            k_val = int(pt["k"])
-            radius = 3.5 if k_val in (1, 5, 10) else 2.2
-            lines.append(
-                f'  <circle cx="{sx:.1f}" cy="{sy:.1f}" r="{radius}" fill="{color}" stroke="#ffffff" stroke-width="0.8">'
-                f'<title>{escape(name)} k={k_val}: P={pt["precision"]:.3f}, R={pt["recall"]:.3f}</title></circle>'
-            )
-            if k_val in (1, 10):
+        # Sample every 10 px so labels also avoid lines between cutoffs.
+        occupied.extend(coords)
+        for (x1, y1), (x2, y2) in zip(coords, coords[1:]):
+            steps = ceil(dist((x1, y1), (x2, y2)) / 10)
+            for step in range(1, steps):
+                t = step / steps
+                occupied.append((x1 + t * (x2 - x1), y1 + t * (y2 - y1)))
+        coords_attr = " ".join(f"{x:.1f},{y:.1f}" for x, y in coords)
+        lines.append('<g class="series">')
+        table_row(row_y, name, curve[-1])
+        lines.append(f'<path d="M{table_x + 4} {row_y} h28" stroke="{color}" stroke-width="3"/>')
+        lines.append(
+            f'<polyline class="trace" points="{coords_attr}" fill="none" stroke="{color}" stroke-width="2.5"/>'
+        )
+        for j, (pt, (x, y)) in enumerate(zip(curve, coords)):
+            tooltip = f"{escape(name)} k={pt['k']}: P={pt['precision']:.2%}, R={pt['recall']:.2%}"
+            style = f'fill="{color}" stroke="white"'
+            if j == len(curve) - 1:
                 lines.append(
-                    f'  <text x="{sx + 5:.1f}" y="{sy - 5:.1f}" font-size="9" fill="{color}">k={k_val}</text>'
+                    f'<rect x="{x - 4:.1f}" y="{y - 4:.1f}" width="8" height="8" {style}>'
+                    f"<title>{tooltip}</title></rect>"
                 )
-        legend_items.append(("line", color, f"{name} (k=1..10)"))
+            else:
+                radius = 5 if j == 0 else 3
+                lines.append(
+                    f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{radius}" {style}><title>{tooltip}</title></circle>'
+                )
+        lines.append("</g>")
 
-    # Agents: single scatter points
-    for entry in agents:
-        color = _PALETTE[color_idx % len(_PALETTE)]
-        color_idx += 1
+    if agents:
+        if curves:
+            row_y += 54
+        table_heading(row_y, "Agents")
+    labels: list[tuple[float, float]] = []
+    for index, (entry, point) in enumerate(zip(agents, agent_points), start=1):
+        row_y += row_height
         name = str(entry["name"])
-        r_val = float(entry["recall"])
-        p_val = float(entry["precision"])
-        sx, sy = to_xy(r_val, p_val)
+        x, y = point
+        lx, ly = _label_position(point, occupied, labels, (left, top, right, bottom))
+        labels.append((lx, ly))
+        lines.append('<g class="series">')
+        table_row(row_y, name, entry)
+        lines.append(number(table_x + 18, row_y, index))
+        lines.append(f'<path d="M{x:.1f} {y:.1f} L{lx:.1f} {ly:.1f}" stroke="#193755" stroke-width="1.5"/>')
+        lines.append(number(lx, ly, index))
         lines.append(
-            f'  <polygon points="{sx:.1f},{sy - 6:.1f} {sx + 6:.1f},{sy:.1f} {sx:.1f},{sy + 6:.1f} {sx - 6:.1f},{sy:.1f}" '
-            f'fill="{color}" stroke="#111827" stroke-width="1.0">'
-            f'<title>{escape(name)}: P={p_val:.3f}, R={r_val:.3f}</title></polygon>'
+            f'<circle class="marker" cx="{x:.1f}" cy="{y:.1f}" r="5" fill="#193755" stroke="white" stroke-width="1.5">'
+            f"<title>{escape(name)}: P={entry['precision']:.2%}, R={entry['recall']:.2%}</title></circle></g>"
         )
-        lines.append(
-            f'  <text x="{sx + 9:.1f}" y="{sy + 4:.1f}" font-size="11" font-weight="600" fill="{color}">{escape(name)}</text>'
-        )
-        legend_items.append(("diamond", color, f"{name} (Agent)"))
 
-    # Legend
-    ly = plot_y + 10
-    lines.append(f'  <text x="{legend_x}" y="{ly}" font-size="12" font-weight="600" fill="#111827">Systems</text>')
-    ly += 22
-    for kind, color, label in legend_items:
-        if kind == "line":
-            lines.append(f'  <line x1="{legend_x}" y1="{ly - 4}" x2="{legend_x + 20}" y2="{ly - 4}" stroke="{color}" stroke-width="2.4"/>')
-            lines.append(f'  <circle cx="{legend_x + 10}" cy="{ly - 4}" r="3" fill="{color}"/>')
-        else:
-            cx, cy = legend_x + 10, ly - 4
-            lines.append(
-                f'  <polygon points="{cx},{cy - 5} {cx + 5},{cy} {cx},{cy + 5} {cx - 5},{cy}" fill="{color}" stroke="#111827" stroke-width="0.9"/>'
-            )
-        lines.append(f'  <text x="{legend_x + 28}" y="{ly}" font-size="11" fill="#374151">{escape(label)}</text>')
-        ly += 22
-    lines.append(f'  <line x1="{legend_x}" y1="{ly - 4}" x2="{legend_x + 20}" y2="{ly - 4}" stroke="#9ca3af" stroke-width="1.2" stroke-dasharray="5,4"/>')
-    lines.append(f'  <text x="{legend_x + 28}" y="{ly}" font-size="11" fill="#6b7280">Iso-F1 contours</text>')
-
+    lines.append("</g>")
+    lines.append(
+        f'<text x="{table_x}" y="{bottom + 33}" fill="#51647a">Iso-F1 lines use the plotted means. The table averages per-query F1.</text>'
+    )
     lines.append("</svg>")
     svg = "\n".join(lines) + "\n"
     if output_path is not None:
