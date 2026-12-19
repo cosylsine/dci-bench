@@ -42,6 +42,38 @@ def tool_output_roundtrip(sample: object, proof: str) -> tuple[dict[str, bool], 
     return forwarded, model_requests
 
 
+def _message_has_reasoning(message: object) -> bool:
+    """Return True if an assistant message includes non-empty reasoning content."""
+    if getattr(message, 'role', None) != 'assistant':
+        return False
+    reasoning = getattr(message, 'reasoning', None)
+    if isinstance(reasoning, str) and reasoning.strip():
+        return True
+    content = getattr(message, 'content', None)
+    if isinstance(content, list):
+        for part in content:
+            if getattr(part, 'type', None) == 'reasoning':
+                part_text = getattr(part, 'reasoning', None)
+                if isinstance(part_text, str) and part_text.strip():
+                    return True
+    return False
+
+
+def reasoning_roundtrip_verified(sample: object) -> bool:
+    """Return True if at least one Turn 2+ model request includes prior assistant reasoning."""
+    from inspect_ai.log import EvalSample, resolve_sample_attachments
+
+    resolved = resolve_sample_attachments(sample) if isinstance(sample, EvalSample) else sample
+    model_idx = 0
+    for event in getattr(resolved, 'events', ()):
+        if getattr(event, 'event', None) != 'model':
+            continue
+        if model_idx >= 1 and any(_message_has_reasoning(msg) for msg in getattr(event, 'input', ())):
+            return True
+        model_idx += 1
+    return False
+
+
 def run_probe(args: argparse.Namespace) -> dict:
     from inspect_ai import Task, eval as evaluate
     from inspect_ai.dataset import Sample
@@ -117,6 +149,10 @@ def run_probe(args: argparse.Namespace) -> dict:
     if len(logs) != 1 or logs[0].status != 'success' or len(logs[0].samples or []) != args.concurrency:
         raise RuntimeError('model harness probe did not complete; inspect the retained Inspect log')
 
+    gen_cfg = backend.get('generation_config') or {}
+    require_preserved_reasoning = bool(
+        gen_cfg.get('enable_thinking') is True and gen_cfg.get('preserve_thinking') is True
+    )
     records = []
     for sample in logs[0].samples:
         if sample.error or sample.limit is not None or not sample.output.completion.strip():
@@ -132,6 +168,11 @@ def run_probe(args: argparse.Namespace) -> dict:
         forwarded, model_requests = tool_output_roundtrip(sample, proof)
         if not all(forwarded.values()):
             raise RuntimeError(f'model harness sample {sample.id}: tool output missing from model requests: {forwarded}')
+        has_reasoning_roundtrip = reasoning_roundtrip_verified(sample)
+        if require_preserved_reasoning and (model_requests < 2 or not has_reasoning_roundtrip):
+            raise RuntimeError(
+                f'model harness sample {sample.id}: preserved thinking missing from subsequent model requests'
+            )
         usage = inspect_usage(sample)
         pi_usage = result['usage_summary']
         comparable_usage = usage['available'] and pi_usage['available']
@@ -141,6 +182,7 @@ def run_probe(args: argparse.Namespace) -> dict:
             'query_id': sample.id, 'valid_output': True,
             'bash_output_roundtrip_verified': forwarded['bash'],
             'read_output_roundtrip_verified': forwarded['read'],
+            'reasoning_roundtrip_verified': has_reasoning_roundtrip,
             'model_requests': model_requests,
             'usage_available': comparable_usage,
             'usage_cross_check': True if comparable_usage else None,
@@ -150,6 +192,7 @@ def run_probe(args: argparse.Namespace) -> dict:
         'schema_version': 'dci-model-harness-probe-v1', 'success': True, 'synthetic': True,
         'model_key': manifest['model']['model_key'],
         'backend_manifest_sha256': sha256_file(args.backend_manifest),
+        'generation_config': dict(gen_cfg),
         'harness_source_sha256': {str(path.relative_to(ROOT)): sha256_file(path) for path in (
             ROOT / 'pi-dci/scripts/dci-run.ts', ROOT / 'pi-dci/scripts/adapters/inspect-bridge.ts',
             ROOT / 'dci_bench/tasks/mteb_llm_retrieval.py',

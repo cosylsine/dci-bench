@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from dci_bench import DCIBench, cli, get_tasks
 from dci_bench.data.suite import TASK_IDS, _manifest_sha256, audit_suite, prepare_suite
+from dci_bench.models.api_config import load_api_model_specs
+from dci_bench.models.registry import MODELS
 from scripts.eval import run_benchmark as runner
 
 
@@ -30,7 +32,8 @@ class EvaluationInterfaceTests(unittest.TestCase):
             self.assertEqual(cli.main(["--list-tasks", "--list-models"]), 0)
         listing = json.loads(output.getvalue())
         self.assertEqual([t["name"] for t in listing["tasks"]], sorted(TASK_IDS))
-        self.assertEqual(len(listing["models"]), 11)
+        # Execution still needs each relay key, even when the report groups them.
+        self.assertCountEqual([row["name"] for row in listing["models"]], [*MODELS, *load_api_model_specs()])
 
     def test_default_is_a_plan_without_calling_execute(self):
         with patch.object(cli, "execute_plan") as exec_mock, redirect_stdout(io.StringIO()) as out:

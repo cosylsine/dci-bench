@@ -147,6 +147,52 @@ print('bridge preserves reasoning_content across openai and bridge completions')
                                     capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_vllm_generate_completion_mirrors_reasoning_content_to_reasoning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            directory = root / 'private'
+            R.extract_bundle(self.archive(root), directory)
+            code = '''
+import asyncio, pathlib, sys
+from types import SimpleNamespace
+from inspect_ai.model._providers import openai_compatible as compat_mod
+from scripts.eval.inspect_local_runtime import activate
+
+captured = []
+
+async def fake_generate_completion(self, request, config):
+    captured.append(request)
+    return {'ok': True}
+
+compat_mod.OpenAICompatibleAPI._generate_completion = fake_generate_completion
+activate(pathlib.Path(sys.argv[1]))
+
+vllm_api = SimpleNamespace(service='vllm', stream=False, should_stream=lambda _cfg: False)
+deepseek_api = SimpleNamespace(service='deepseek', stream=False, should_stream=lambda _cfg: False)
+cfg = SimpleNamespace()
+
+original_msg_copy_check = {'role': 'assistant', 'content': 'ok', 'reasoning_content': 'prior thought'}
+vllm_req = {'messages': [{'role': 'user', 'content': 'hi'}, original_msg_copy_check]}
+asyncio.run(compat_mod.OpenAICompatibleAPI._generate_completion(vllm_api, vllm_req, cfg))
+assert 'reasoning' not in original_msg_copy_check, 'input dict must not be mutated in place'
+assert captured[-1]['messages'][1]['reasoning'] == 'prior thought'
+assert captured[-1]['messages'][1]['reasoning_content'] == 'prior thought'
+
+existing_reasoning_req = {
+    'messages': [{'role': 'assistant', 'content': 'ok', 'reasoning_content': 'new', 'reasoning': 'kept'}]
+}
+asyncio.run(compat_mod.OpenAICompatibleAPI._generate_completion(vllm_api, existing_reasoning_req, cfg))
+assert captured[-1]['messages'][0]['reasoning'] == 'kept'
+
+remote_req = {'messages': [{'role': 'assistant', 'content': 'ok', 'reasoning_content': 'remote thought'}]}
+asyncio.run(compat_mod.OpenAICompatibleAPI._generate_completion(deepseek_api, remote_req, cfg))
+assert 'reasoning' not in captured[-1]['messages'][0]
+print('vllm reasoning replay mirrored without mutating remote providers')
+'''
+            result = subprocess.run([sys.executable, '-B', '-c', code, str(directory)],
+                                    capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

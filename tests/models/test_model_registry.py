@@ -42,6 +42,39 @@ class ModelRegistryTest(unittest.TestCase):
         self.assertEqual(minicpm.defaults["reasoning_parser"], "qwen3")
         self.assertEqual(minicpm.defaults["top_k"], -1)
 
+    def test_gemma4_defaults_match_replay_smoke(self):
+        for name in ("gemma-4-31B-it", "gemma-4-E4B-it"):
+            with self.subTest(model=name):
+                defaults = get_model(name).defaults
+                self.assertIs(defaults["enable_thinking"], True)
+                self.assertIs(defaults["preserve_thinking"], False)
+                self.assertIs(defaults["parallel_tool_calls"], False)
+                self.assertEqual(defaults["temperature"], 1.0)
+                self.assertEqual(defaults["top_p"], 0.95)
+                self.assertEqual(defaults["top_k"], 64)
+
+    def test_qwen38_and_qwen36_use_explicit_vendor_thinking_defaults(self):
+        qwen38 = get_model("Qwen3.8-27B")
+        qwen36 = get_model("Qwen3.6-35B-A3B")
+        for spec in (qwen38, qwen36):
+            self.assertEqual(spec.kind, "local_llm")
+            self.assertEqual(spec.defaults["serving_family"], "qwen3")
+            self.assertEqual(spec.defaults["tool_call_parser"], "qwen3_coder")
+            self.assertEqual(spec.defaults["reasoning_parser"], "qwen3")
+            self.assertTrue(spec.defaults["language_model_only"])
+            self.assertTrue(spec.defaults["enable_thinking"])
+            self.assertTrue(spec.defaults["preserve_thinking"])
+            self.assertIs(spec.defaults["parallel_tool_calls"], False)
+            self.assertEqual(spec.defaults["temperature"], 1.0)
+            self.assertEqual(spec.defaults["top_p"], 0.95)
+            self.assertEqual(spec.defaults["top_k"], 20)
+            self.assertEqual(spec.defaults["min_p"], 0.0)
+            self.assertEqual(spec.defaults["repetition_penalty"], 1.0)
+        self.assertEqual(qwen38.defaults["reasoning_effort"], "xhigh")
+        self.assertEqual(qwen38.defaults["presence_penalty"], 0.0)
+        self.assertNotIn("reasoning_effort", qwen36.defaults)
+        self.assertEqual(qwen36.defaults["presence_penalty"], 1.5)
+
     def test_unlisted_model_allowed_with_backend_manifest_and_register_model(self):
         with self.assertRaises(ValueError):
             get_model("gpt-5-demo")

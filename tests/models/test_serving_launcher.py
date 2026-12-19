@@ -142,3 +142,156 @@ class ServingLauncherTest(unittest.TestCase):
                     self.assertEqual("--trust-remote-code" in args, spec.defaults.get("trust_remote_code", False))
                     self.assertEqual("--language-model-only" in args, spec.defaults.get("language_model_only", False))
                     self.assertNotIn("--tokenizer-mode", args)
+
+    def test_qwen38_and_qwen36_export_generation_and_thinking_defaults(self):
+        from dci_bench.backends.adapters.openai_chat import OpenAIChatAdapter
+        from dci_bench.backends.manifest import resolve_generation_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            bin_dir = directory / "bin"
+            bin_dir.mkdir()
+            model_dir = directory / "model"
+            model_dir.mkdir()
+            (model_dir / "config.json").write_text("{}", encoding="utf-8")
+            python = bin_dir / "python"
+            python.write_text(f"#!{sys.executable}\n" + textwrap.dedent("""\
+                from dataclasses import replace
+                import json
+                import os
+                import sys
+                from unittest.mock import patch
+                import dci_bench.models.registry as registry
+
+                if sys.argv[1] == "-":
+                    sys.argv = sys.argv[1:]
+                    original_get_model = registry.get_model
+                    with patch.object(registry, "get_model", side_effect=lambda name: replace(
+                        original_get_model(name),
+                        path=os.environ["TEST_MODEL_PATH"],
+                        serving_env=os.environ["BENCH_ENV"],
+                    )):
+                        exec(compile(sys.stdin.read(), "<launcher registry export>", "exec"))
+                elif sys.argv[1] == "scripts/eval/run_benchmark.py":
+                    exported = {
+                        key: value for key, value in os.environ.items()
+                        if key in {
+                            "DCI_TEMPERATURE", "DCI_TOP_P", "DCI_TOP_K", "DCI_MIN_P",
+                            "DCI_PRESENCE_PENALTY", "DCI_REPETITION_PENALTY",
+                            "DCI_ENABLE_THINKING", "DCI_PRESERVE_THINKING",
+                            "DCI_REASONING_EFFORT", "DCI_PARALLEL_TOOL_CALLS",
+                        }
+                    }
+                    print(json.dumps(exported, sort_keys=True))
+                else:
+                    raise SystemExit(f"Unexpected command in CPU test: {sys.argv[1:]}")
+                """), encoding="utf-8")
+            python.chmod(0o755)
+
+            expected_cases = (
+                (
+                    "Qwen3.8-27B",
+                    {
+                        "DCI_ENABLE_THINKING": "true",
+                        "DCI_MIN_P": "0.0",
+                        "DCI_PARALLEL_TOOL_CALLS": "false",
+                        "DCI_PRESENCE_PENALTY": "0.0",
+                        "DCI_PRESERVE_THINKING": "true",
+                        "DCI_REASONING_EFFORT": "xhigh",
+                        "DCI_REPETITION_PENALTY": "1.0",
+                        "DCI_TEMPERATURE": "1.0",
+                        "DCI_TOP_K": "20",
+                        "DCI_TOP_P": "0.95",
+                    },
+                    {
+                        "temperature": 1.0,
+                        "seed": 0,
+                        "parallel_tool_calls": False,
+                        "top_p": 0.95,
+                        "presence_penalty": 0.0,
+                        "extra_body": {
+                            "chat_template_kwargs": {
+                                "enable_thinking": True,
+                                "reasoning_effort": "xhigh",
+                                "preserve_thinking": True,
+                            },
+                            "top_k": 20,
+                            "min_p": 0.0,
+                            "repetition_penalty": 1.0,
+                        },
+                    },
+                ),
+                (
+                    "Qwen3.6-35B-A3B",
+                    {
+                        "DCI_ENABLE_THINKING": "true",
+                        "DCI_MIN_P": "0.0",
+                        "DCI_PARALLEL_TOOL_CALLS": "false",
+                        "DCI_PRESENCE_PENALTY": "1.5",
+                        "DCI_PRESERVE_THINKING": "true",
+                        "DCI_REPETITION_PENALTY": "1.0",
+                        "DCI_TEMPERATURE": "1.0",
+                        "DCI_TOP_K": "20",
+                        "DCI_TOP_P": "0.95",
+                    },
+                    {
+                        "temperature": 1.0,
+                        "seed": 0,
+                        "parallel_tool_calls": False,
+                        "top_p": 0.95,
+                        "presence_penalty": 1.5,
+                        "extra_body": {
+                            "chat_template_kwargs": {
+                                "enable_thinking": True,
+                                "preserve_thinking": True,
+                            },
+                            "top_k": 20,
+                            "min_p": 0.0,
+                            "repetition_penalty": 1.0,
+                        },
+                    },
+                ),
+            )
+            adapter = OpenAIChatAdapter()
+            for name, expected_env, expected_kwargs in expected_cases:
+                with self.subTest(model=name):
+                    env = {
+                        key: value for key, value in os.environ.items()
+                        if not key.startswith(("VLLM_", "DCI_"))
+                    }
+                    env.update(
+                        BENCH_ENV=str(directory), SERVING_ENV=str(directory),
+                        TEST_MODEL_PATH=str(model_dir), DRY_RUN="1", CONCURRENCY="4",
+                        PYTHONDONTWRITEBYTECODE="1",
+                    )
+                    result = subprocess.run(
+                        ["bash", str(ROOT / "scripts/serving/launch_llm_5090.sh"),
+                         "--model", name, "--serving-smoke-only"],
+                        env=env, capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    exported = json.loads(result.stdout)
+                    self.assertEqual(exported, expected_env)
+
+                    gen_cfg = {
+                        "max_tokens": None,
+                        "seed": 0,
+                        "temperature": float(exported["DCI_TEMPERATURE"]),
+                        "top_p": float(exported["DCI_TOP_P"]),
+                        "top_k": int(exported["DCI_TOP_K"]),
+                        "min_p": float(exported["DCI_MIN_P"]),
+                        "presence_penalty": float(exported["DCI_PRESENCE_PENALTY"]),
+                        "repetition_penalty": float(exported["DCI_REPETITION_PENALTY"]),
+                        "enable_thinking": json.loads(exported["DCI_ENABLE_THINKING"]),
+                        "preserve_thinking": json.loads(exported["DCI_PRESERVE_THINKING"]),
+                        "parallel_tool_calls": json.loads(exported["DCI_PARALLEL_TOOL_CALLS"]),
+                    }
+                    if "DCI_REASONING_EFFORT" in exported:
+                        gen_cfg["reasoning_effort"] = exported["DCI_REASONING_EFFORT"]
+                    backend = {"kind": "vllm", "generation_config": gen_cfg}
+                    resolved = resolve_generation_config(backend, unbudgeted=True)
+                    actual_kwargs = adapter.generation_kwargs(
+                        resolved["generation_config"],
+                        resolved["thinking_extra_body"],
+                    )
+                    self.assertEqual(actual_kwargs, expected_kwargs)

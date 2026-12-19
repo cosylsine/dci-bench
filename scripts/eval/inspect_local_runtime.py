@@ -147,10 +147,30 @@ def activate(directory):
     if not getattr(openai_compat.OpenAICompatibleAPI._generate_completion, '_dci_stream_patched', False):
         original_generate_completion = openai_compat.OpenAICompatibleAPI._generate_completion
 
+        def _mirror_vllm_reasoning(messages):
+            updated = []
+            changed = False
+            for message in messages:
+                if (
+                    isinstance(message, dict)
+                    and message.get('role') == 'assistant'
+                    and isinstance(message.get('reasoning_content'), str)
+                    and message['reasoning_content']
+                    and message.get('reasoning') is None
+                ):
+                    message = {**message, 'reasoning': message['reasoning_content']}
+                    changed = True
+                updated.append(message)
+            return updated if changed else messages
+
         async def _dci_generate_completion(self, request, config):
             if self.stream or self.should_stream(config):
                 request = dict(request)
                 request.setdefault('stream_options', {'include_usage': True})
+            if getattr(self, 'service', None) == 'vllm' and isinstance(request.get('messages'), list):
+                mirrored = _mirror_vllm_reasoning(request['messages'])
+                if mirrored is not request['messages']:
+                    request = {**request, 'messages': mirrored}
             return await original_generate_completion(self, request, config)
 
         _dci_generate_completion._dci_stream_patched = True

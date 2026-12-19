@@ -177,6 +177,8 @@ MODELS: dict[str, ModelSpec] = {
             "reasoning_parser": "gemma4",
             "language_model_only": True,
             "enable_thinking": True,
+            "preserve_thinking": False,
+            "parallel_tool_calls": False,
             "temperature": 1.0,
             "top_p": 0.95,
             "top_k": 64,
@@ -195,8 +197,11 @@ MODELS: dict[str, ModelSpec] = {
             "reasoning_parser": "gemma4",
             "language_model_only": True,
             "enable_thinking": True,
+            "preserve_thinking": False,
+            "parallel_tool_calls": False,
             "temperature": 1.0,
             "top_p": 0.95,
+            "top_k": 64,
         },
     ),
     "Qwen3.8-27B": ModelSpec(
@@ -206,6 +211,7 @@ MODELS: dict[str, ModelSpec] = {
         aliases=("qwen3.8-27b",),
         python_env=DEFAULT_BENCH_PYTHON,
         serving_env=DEFAULT_VLLM_ENV,
+        # https://huggingface.co/Qwen/Qwen3.8-27B#api-usage
         defaults={
             "serving_family": "qwen3",
             "tool_call_parser": "qwen3_coder",
@@ -213,8 +219,15 @@ MODELS: dict[str, ModelSpec] = {
             "language_model_only": True,
             "vllm_worker_cls": "dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker",
             "enable_thinking": True,
+            "reasoning_effort": "xhigh",
+            "preserve_thinking": True,
+            "parallel_tool_calls": False,
             "temperature": 1.0,
             "top_p": 0.95,
+            "top_k": 20,
+            "min_p": 0.0,
+            "presence_penalty": 0.0,
+            "repetition_penalty": 1.0,
         },
     ),
     "Qwen3.6-35B-A3B": ModelSpec(
@@ -224,6 +237,7 @@ MODELS: dict[str, ModelSpec] = {
         aliases=("qwen3.6-35b-a3b",),
         python_env=DEFAULT_BENCH_PYTHON,
         serving_env=DEFAULT_VLLM_ENV,
+        # https://huggingface.co/Qwen/Qwen3.6-35B-A3B#using-qwen36-via-the-chat-completions-api
         defaults={
             "serving_family": "qwen3",
             "tool_call_parser": "qwen3_coder",
@@ -231,8 +245,14 @@ MODELS: dict[str, ModelSpec] = {
             "language_model_only": True,
             "vllm_worker_cls": "dci_bench.backends.vllm_gdn_worker.GDNWarmupWorker",
             "enable_thinking": True,
+            "preserve_thinking": True,
+            "parallel_tool_calls": False,
             "temperature": 1.0,
             "top_p": 0.95,
+            "top_k": 20,
+            "min_p": 0.0,
+            "presence_penalty": 1.5,
+            "repetition_penalty": 1.0,
         },
     ),
     "Qwen4-35B-A3B": ModelSpec(
