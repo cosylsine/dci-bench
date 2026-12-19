@@ -45,14 +45,16 @@ Without `--execute`, `python -m dci_bench` only validates the selection and prin
 
 Place both checkpoints under your local pretrained models directory (e.g., `<MODELS_DIR>/Qwen4-35B-A3B` and `<MODELS_DIR>/MiniCPM5-15B-A2.5B`) in directories matching their registered names. Lowercase model names work as aliases. They use the existing local LLM launcher, frozen sandbox, and cell result layout.
 
-The launcher reads sampling defaults from `dci_bench/models/registry.py`. For document retrieval, both models use the official general-task **Thinking** settings:
+The launcher reads sampling defaults from `dci_bench/models/registry.py`. For document retrieval, local Qwen3.x/Qwen4/MiniCPM5 models use the official general-task **Thinking** settings:
 
-| Model | Temperature | Top-p | Top-k | Min-p | Presence penalty | Repetition penalty | Thinking controls |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Qwen4-35B-A3B | 1.0 | 0.95 | 20 | 0.0 | 0.0 | 1.0 | enabled, `reasoning_effort=high`, `preserve_thinking=true` |
-| MiniCPM5-15B-A2.5B | 1.0 | 0.95 | disabled (`-1`) | 0.0 | 0.0 | 1.0 | enabled |
+| Model | Temperature | Top-p | Top-k | Min-p | Presence penalty | Repetition penalty | Parallel tool calls | Thinking controls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| Qwen3.8-27B | 1.0 | 0.95 | 20 | 0.0 | 0.0 | 1.0 | `false` | enabled, `reasoning_effort=xhigh`, `preserve_thinking=true` |
+| Qwen3.6-35B-A3B | 1.0 | 0.95 | 20 | 0.0 | 1.5 | 1.0 | `false` | enabled, `preserve_thinking=true` |
+| Qwen4-35B-A3B | 1.0 | 0.95 | 20 | 0.0 | 0.0 | 1.0 | `false` | enabled, `reasoning_effort=high`, `preserve_thinking=true` |
+| MiniCPM5-15B-A2.5B | 1.0 | 0.95 | disabled (`-1`) | 0.0 | 0.0 | 1.0 | `false` | enabled |
 
-Sources: [Qwen4 model card](https://huggingface.co/Qwen/Qwen4-35B-A3B#api-usage), [MiniCPM5 model card](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B#quickstart). MiniCPM's general-task recommendation does not impose top-k filtering or a penalty; the table pins neutral server defaults. Its suggested `repetition_penalty=1.05` is an optional response to observed repetition, so it is not enabled automatically.
+Sources: [Qwen3.8 model card](https://huggingface.co/Qwen/Qwen3.8-27B#api-usage), [Qwen3.6 model card](https://huggingface.co/Qwen/Qwen3.6-35B-A3B#using-qwen36-via-the-chat-completions-api), [Qwen4 model card](https://huggingface.co/Qwen/Qwen4-35B-A3B#api-usage), [MiniCPM5 model card](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B#quickstart). `Qwen3.8-27B` uses its official default `reasoning_effort=xhigh` (sent inside `chat_template_kwargs`, since vLLM 0.19.1 top-level `reasoning_effort` only accepts `none`/`low`/`medium`/`high`). `Qwen3.6-35B-A3B` uses its general-task thinking `presence_penalty=1.5` and `preserve_thinking=true` as recommended for agentic multi-turn trajectories. For local `vllm` services, `scripts/eval/inspect_local_runtime.py` also mirrors assistant `reasoning_content` to `reasoning` on outgoing multi-turn requests so vLLM 0.19.1 (`chat_utils.py`) preserves prior thinking blocks instead of dropping them. MiniCPM's general-task recommendation does not impose top-k filtering or a penalty; the table pins neutral server defaults. Its suggested `repetition_penalty=1.05` is an optional response to observed repetition, so it is not enabled automatically.
 
 The settings travel through `backend.json` into both warmup and actual Inspect requests. Explicit `DCI_*` sampling overrides are recorded and checked on resume. The existing benchmark keeps its 65,536-token serving context and unbudgeted per-call output policy; model-card example output caps are not benchmark defaults.
 
@@ -135,7 +137,7 @@ Remote vendor APIs (and OpenAI-compatible relays) are registered in a gitignored
    python -m dci_bench --model gpt-6-luna --tasks scientific_zh --split test --tiers lite --max-queries 5 --concurrency 4 --execute
    python -m dci_bench --model gpt-5 --split test --concurrency 4 --execute
    python -m dci_bench --status --split test
-   python -m dci_bench --report --split test --output-root results/runs/_releases/test24-20261217 --report-dir results/reports/recomputed
+   python -m dci_bench --report --split test --output-root results/runs/_releases/test24-20261219-r2 --report-dir results/reports/recomputed
    ```
 
    Passing `--max-queries N` (or `--limit N`) for `api_llm` models isolates output under `results/runs/_debug/<model>/...` without writing official cells, prints per-query output/token stats plus extrapolated `test` token/cost projections, and accepts optional `--prices <price_quote.json>` for CNY cost calculation.
